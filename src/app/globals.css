@@ -1768,6 +1768,23 @@ h2 {
   padding: 0;
 }
 
+.import .how {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.import .how summary {
+  cursor: pointer;
+  color: var(--fg, inherit);
+}
+
+.import .how ul {
+  margin: 8px 0 0;
+  padding-left: 1.1em;
+  display: grid;
+  gap: 6px;
+}
+
 /* ---------- PayPal (sandbox) ---------- */
 
 .pp {
@@ -1921,5 +1938,237 @@ h2 {
   .tabs button {
     padding: 0 7px;
     font-size: 0.875rem;
+  }
+}
+
+/* ---------- phone tab bar ---------- */
+
+.tabbar {
+  display: none;
+}
+
+@media (max-width: 639px) {
+  /* Phones: the bottom bar replaces the top tabs; the brand stays as a small title. */
+  .has-tabbar .top .tabs {
+    display: none;
+  }
+  .has-tabbar .top {
+    margin-bottom: 8px;
+  }
+  .has-tabbar .brand-word {
+    display: inline;
+  }
+  .has-tabbar {
+    padding-bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+  .has-tabbar .foot {
+    padding-bottom: 12px;
+  }
+
+  .tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 6px max(8px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    backdrop-filter: saturate(1.4) blur(14px);
+    -webkit-backdrop-filter: saturate(1.4) blur(14px);
+    border-top: 1px solid var(--line);
+  }
+
+  .tabbar button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-height: 48px;
+    padding: 4px 0 2px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.6875rem;
+    letter-spacing: 0.01em;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .tabbar button[aria-current="page"] {
+    color: var(--fg);
+    font-weight: 600;
+  }
+
+  .tabbar button[aria-current="page"] svg {
+    stroke-width: 2.2;
+  }
+
+  .tabbar button:active {
+    background: var(--hover);
+  }
+
+  .sheet {
+    padding-bottom: calc(28px + env(safe-area-inset-bottom));
+  }
+}
+
+.more-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.more-list button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 12px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  text-align: left;
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.more-list button:hover,
+.more-list button[aria-current="page"] {
+  background: var(--hover);
+}
+
+.more-list small {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.more-row-ico {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.more-row-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* ---------- today: last 7 days ---------- */
+
+.recent {
+  margin-top: 16px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.recent h2 {
+  margin: 0 0 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.01em;
+}
+
+.recent-bars {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+  position: relative;
+}
+
+.recent-bars li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.recent-col {
+  position: relative;
+  height: 64px;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* The usual day: a faint dashed mark at the same height in every column. */
+.recent-col::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--usual);
+  border-top: 1px dashed var(--line);
+  pointer-events: none;
+}
+
+.recent-bar {
+  position: relative;
+  display: block;
+  width: min(22px, 70%);
+  border-radius: 6px 6px 3px 3px;
+  background: var(--sun);
+  transition: height 0.4s ease-out;
+}
+
+.recent-bars .over .recent-bar {
+  background: var(--rain);
+}
+
+.recent-dot {
+  display: block;
+  width: 6px;
+  height: 6px;
+  margin-bottom: 2px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.recent-add {
+  width: min(22px, 70%);
+  height: 22px;
+  border: 1px dashed var(--muted);
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.recent-day {
+  font-size: 0.6875rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.recent-line {
+  margin: 10px 0 0;
+  font-size: 0.875rem;
+}
+
+.recent-streak {
+  margin: 2px 0 0;
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .recent-bar {
+    transition: none;
   }
 }

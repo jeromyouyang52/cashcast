@@ -1,5 +1,11 @@
 # Cashcast — status (2026-12-08)
 
+## 2026-12-08 (b): WeChat / Alipay, phone tab bar, last 7 days
+- Import: WeChat Pay (.csv and .xlsx) and Alipay (GBK .csv) bills. Header scan reaches 40 rows; 收/支 sets the sign; neutral, closed, fully refunded rows skipped; order-number columns never become descriptions. Minimal dependency-free .xlsx reader. Import sheet explains how to export each. More Chinese merchants in the category rules.
+- Phones (<640px): bottom tab bar (今天 / 预报 / 存钱 / 更多); 更多 holds 订阅, PayPal, 设置 and the language switch. Safe-area aware. Wider screens keep the top tabs.
+- Today: "Last 7 days" bars against usual spending (amber under, blue over), week total vs usual, logging and under-usual streaks; "+" on today opens the log.
+- Tests: 114 unit (WeChat, Alipay, xlsx round-trip, week); e2e covers bill import, tab bar, desktop tabs and the history card. All three e2e suites pass.
+
 ## 2026-12-08: v0.5 upgrade
 - Toolchain: Next 16.5.1, React 19.3.1, pinned dev deps (vitest 5.1.2, Playwright 1.65.2, @types/*), package-lock committed, `npm run typecheck` / `npm run check`, Node >=22. `tsc` was failing before (no React types); now clean.
 - CI: GitHub Actions runs unit tests, build and typecheck on every push and PR.

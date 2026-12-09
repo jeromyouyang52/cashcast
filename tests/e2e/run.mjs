@@ -53,6 +53,8 @@ await p.waitForTimeout(900);
 const allow1 = await p.locator("[data-testid=allowance] .sr").innerText();
 ok("logging spending lowers what's left today", allow0 !== allow1, `${allow0} → ${allow1}`);
 ok("logged line shown", /Logged C\$12/.test(await p.locator(".today-hero").innerText()));
+ok("last 7 days shows today's bar", (await p.locator("[data-testid=week] .recent-bar").count()) === 1 && /C\$12 over 1 day logged/.test(await p.locator("[data-testid=week]").innerText()));
+ok("bottom tab bar on phones", (await p.locator(".tabbar").isVisible()) && !(await p.locator(".top .tabs").isVisible()));
 await p.click(".today-hero .hero-btn");
 ok("today's number explains itself", /Safety line/.test(await p.locator("[data-testid=why]").innerText()));
 await p.keyboard.press("Escape");
@@ -65,7 +67,7 @@ await p.waitForSelector("[data-testid=allowance]");
 ok("dismissed reminder stays gone after reload", !(await p.locator("[data-testid=card] strong", { hasText: firstCard }).count()));
 
 // 0c. Goals: create, set aside, progress.
-await p.click("nav.tabs >> text=Goals");
+await p.click("[data-testid=nav-goals]");
 await p.fill("[data-testid=goal-name]", "Trip home");
 await p.fill("[data-testid=goal-target]", "1200");
 await p.click("[data-testid=goal-create]");
@@ -74,7 +76,7 @@ await p.click(".goal-put button");
 ok("goal progress updates", (await p.locator("[data-testid=goal] [role=progressbar]").getAttribute("aria-valuenow")) === "12");
 await noScroll("goals");
 await p.screenshot({ path: `${SHOTS}/goals-390.png` });
-await p.click("nav.tabs >> text=Forecast");
+await p.click("[data-testid=nav-forecast]");
 await p.waitForSelector("[data-testid=today-balance]");
 ok("7-day strip", (await p.locator(".week .day").count()) === 7);
 ok("storm/rain warning shown", await p.locator("[data-testid=warning]").isVisible());
@@ -106,8 +108,12 @@ const undone = await p.locator(".week .day").evaluateAll((els) => els.map((e) =>
 ok("undo restores the forecast", undone === before);
 
 // 3b. Drag a chip onto a day (pointer events, works for touch too).
+// Put the day strip at the top so both it and the chip are on screen, clear of the phone tab bar.
+await p.locator(".week").first().evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 64));
 const chip = await p.locator("text=New shoes").boundingBox();
 const target = await p.locator(".week .day").nth(1).boundingBox();
+const barTop = (await p.locator(".tabbar").boundingBox())?.y ?? 844;
+ok("chip and day both reachable for a drag", target.y > 0 && chip.y + chip.height < barTop, JSON.stringify({ chip: chip.y, day: target.y, barTop }));
 await p.mouse.move(chip.x + chip.width / 2, chip.y + chip.height / 2);
 await p.mouse.down();
 await p.mouse.move(chip.x + 40, chip.y - 40, { steps: 4 });
@@ -117,7 +123,8 @@ ok("drag-and-drop places a purchase", (await p.locator(".tried li").count()) ===
 await p.click(".tried .x");
 
 // 4. Graveyard: cancel → bloom → forecast drops it.
-await p.click("nav.tabs >> text=Subs");
+await p.click("[data-testid=nav-more]");
+await p.click("[data-testid=nav-subs]");
 ok("tombstones", (await p.locator("[data-testid=stone]").count()) === 4);
 await p.locator(".stone-btn", { hasText: "Netflix" }).click();
 ok("help link is the service's own site", (await p.locator("a", { hasText: "Help page" }).getAttribute("href")) === "https://help.netflix.com/");
@@ -130,14 +137,15 @@ await noScroll("subscriptions");
 
 // 5. Language switch.
 await p.click("text=中文");
-ok("Chinese UI", await p.locator("text=订阅").first().isVisible());
-await p.click("nav.tabs >> text=预报");
+ok("Chinese UI", await p.locator(".tabbar >> text=预报").isVisible());
+await p.click("[data-testid=nav-forecast]");
 ok("Chinese forecast", await p.locator("text=我能花吗？").isVisible());
 await p.screenshot({ path: `${SHOTS}/forecast-zh-390.png` });
 await p.click("text=English");
 
 // 6. Settings: export backup, wipe, restore.
-await p.click("[aria-label=Settings]");
+await p.click("[data-testid=nav-more]");
+await p.click("[data-testid=nav-settings]");
 const [dl] = await Promise.all([p.waitForEvent("download"), p.click("[data-testid=export]")]);
 const backupPath = `${SHOTS}/../backup-sample.json`;
 await dl.saveAs(backupPath);
@@ -162,13 +170,15 @@ await p.waitForSelector("[data-testid=allowance]");
 ok("my CSV lands on today's brief", !(await p.locator(".demo-bar").count()));
 
 // 8. Restore the earlier backup.
-await p.click("[aria-label=Settings]");
+await p.click("[data-testid=nav-more]");
+await p.click("[data-testid=nav-settings]");
 await p.setInputFiles("[data-testid=restore]", backupPath);
-await p.click("nav.tabs >> text=Goals");
+await p.click("[data-testid=nav-goals]");
 ok("backup restores goals", (await p.locator("[data-testid=goal]").count()) === 1);
 
 // 9. A file with no balance column asks for one; an unknown layout asks for columns.
-await p.click("[aria-label=Settings]");
+await p.click("[data-testid=nav-more]");
+await p.click("[data-testid=nav-settings]");
 await p.click("text=Import");
 await p.setInputFiles("[data-testid=file]", "tests/fixtures/tangerine.csv");
 await p.waitForSelector("text=Is this right?");
@@ -180,6 +190,16 @@ await p.setInputFiles("[data-testid=file]", `${SHOTS}/../odd.csv`);
 ok("unknown layout → column mapping", !!(await p.waitForSelector("text=Which column is which?", { timeout: 5000 }).catch(() => null)));
 await p.screenshot({ path: `${SHOTS}/map-390.png` });
 await noScroll("column mapping");
+await p.click("text=Back").catch(() => {});
+
+// 9b. WeChat Pay bill (.csv) and Alipay bill (GBK .csv): recognised, no balance, transfers skipped.
+for (const [file, label] of [["tests/fixtures/wechat.csv", "WeChat Pay"], ["tests/fixtures/alipay.csv", "Alipay"]]) {
+  await p.setInputFiles("[data-testid=file]", file);
+  const seen = !!(await p.waitForSelector("text=Is this right?", { timeout: 5000 }).catch(() => null));
+  ok(`${label} bill → confirm screen`, seen && (await p.locator("[data-testid=item]").count()) >= 4);
+  ok(`${label}: balance asked for`, (await p.inputValue("#bal")) === "");
+  await p.click("text=Back");
+}
 
 // 10. Privacy and llms.txt; nothing left the browser.
 const priv = await (await fetch(`${BASE}/privacy`)).text();
@@ -245,6 +265,9 @@ await dark.screenshot({ path: `${SHOTS}/today-dark-390.png` });
 const desk = await b.newPage({ viewport: { width: 1280, height: 860 } });
 await desk.goto(BASE);
 await desk.screenshot({ path: `${SHOTS}/drop-1280.png` });
+await desk.click("[data-testid=sample]");
+await desk.waitForSelector("[data-testid=allowance]");
+ok("desktop keeps the top tabs", (await desk.locator(".top .tabs").isVisible()) && !(await desk.locator(".tabbar").isVisible()));
 
 await b.close();
 console.log(failed ? `\n${failed} failed` : "\nall passed");

@@ -8,7 +8,8 @@
  *   saved    → Forecast / Graveyard / Settings
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseCSV, sorted, toTxns, type Mapping } from "@/lib/csv";
+import { parseCSV, parseTable, sorted, toTxns, type Mapping } from "@/lib/csv";
+import { isXlsx, readXlsx } from "@/lib/xlsx";
 import { today as todayISO } from "@/lib/dates";
 import { effectiveDaily, fromTxns } from "@/lib/model";
 import { PayPal } from "./PayPal";
@@ -27,10 +28,10 @@ import { Sky } from "./Sky";
 import { Today } from "./Today";
 import { ImportSheet } from "./ImportSheet";
 import { QuickSetup } from "./QuickSetup";
+import { TabBar, type View } from "./TabBar";
 import { parsePasted } from "@/lib/paste";
 import type { Weather } from "@/lib/types";
 
-type View = "today" | "forecast" | "goals" | "subs" | "paypal" | "settings";
 const MAX_BYTES = 5 * 1024 * 1024;
 
 export default function App() {
@@ -88,6 +89,12 @@ export default function App() {
     saveLang(l);
   };
 
+  // Switching views starts at the top, like any app's tab bar.
+  const go = useCallback((v: View) => {
+    setView(v);
+    window.scrollTo({ top: 0 });
+  }, []);
+
   const commit = useCallback((s: State) => {
     setState(s);
     save(s);
@@ -113,7 +120,8 @@ export default function App() {
       if (file.size > MAX_BYTES) return setError("big");
       try {
         const bytes = new Uint8Array(await file.arrayBuffer());
-        const r = parseCSV(bytes);
+        // WeChat Pay sends its bill as .xlsx; read the first sheet into the same table shape.
+        const r = isXlsx(bytes) ? parseTable(await readXlsx(bytes)) : parseCSV(bytes);
         if (!r.mapping) {
           setTable(r.table);
           return;
@@ -186,7 +194,7 @@ export default function App() {
     <input
       ref={fileInput}
       type="file"
-      accept=".csv,text/csv,.txt"
+      accept=".csv,text/csv,.txt,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       hidden
       data-testid="file"
       onChange={(e) => {
@@ -345,7 +353,7 @@ export default function App() {
   }
 
   return (
-    <main className="shell">
+    <main className="shell has-tabbar">
       {input}
       {dropShade}
       {importSheet}
@@ -415,6 +423,7 @@ export default function App() {
         />
       )}
       {foot}
+      <TabBar view={view} go={go} lang={lang} setLang={setLang} />
     </main>
   );
 }

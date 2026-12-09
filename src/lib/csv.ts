@@ -6,6 +6,10 @@
  * (headerless files such as TD and CIBC). Columns that look like account or card
  * numbers are dropped before anything else sees them.
  *
+ * WeChat Pay and Alipay bills work the same way: a long preamble, then a header with a 收/支
+ * (in/out) column carrying the sign and a status column marking closed or refunded orders.
+ * WeChat's .xlsx export goes through xlsx.ts first.
+ *
  * To support a new bank: add a fixture in tests/fixtures/<bank>.csv and an entry in
  * BANKS below. Most banks need no code: the generic detector already maps them; the
  * BANKS entry only names the format and pins any unusual sign convention.
@@ -157,6 +161,10 @@ export interface Mapping {
   sign: number;
   /** Flip the sign of `amount` (credit-card exports where purchases are positive). */
   flip: boolean;
+  /** A 收/支 (in / out / neutral) column, as in WeChat Pay and Alipay bills. Neutral rows are transfers and are skipped. */
+  dir?: number;
+  /** An order-status column; closed, failed or fully refunded orders are skipped. */
+  state?: number;
   /** Index of the first data row. */
   start: number;
   order: DateOrder;
@@ -165,7 +173,7 @@ export interface Mapping {
 const H = {
   skip: /account|acct|card|number|no\.|#|账号|卡号|帐号|filter|status|cheque|check|type of transaction|^type$|currency|币种/i,
   date: /date|posted|日期|时间|交易日/i,
-  desc: /desc|detail|name|payee|merchant|memo|narrative|particular|说明|摘要|对方|商户|备注|交易描述|^transaction$/i,
+  desc: /desc|detail|name|payee|merchant|memo|narrative|particular|说明|摘要|对方|商户|备注|交易描述|^商品|^transaction$/i,
   out: /debit|withdraw|funds out|money out|paid out|spent|支出|借方|charges?$/i,
   in: /credit|deposit|funds in|money in|paid in|received|收入|贷方|payments?$/i,
   amount: /amount|cad\$?|^cad|金额|value/i,
@@ -173,10 +181,15 @@ const H = {
 };
 
 const DESC_RANK = (h: string) =>
-  /name|payee|merchant|对方|商户/i.test(h) ? 0 : /desc|detail|narrative|说明|摘要|交易描述/i.test(h) ? 1 : /memo|备注/i.test(h) ? 2 : 3;
+  /name|payee|merchant|对方|商户/i.test(h) ? 0 : /desc|detail|narrative|说明|摘要|交易描述|^商品/i.test(h) ? 1 : /memo|备注/i.test(h) ? 2 : 3;
+
+/** WeChat Pay puts ~16 lines and Alipay ~25 lines of summary before the header. */
+const HEADER_SCAN = 40;
+const DIR_HEAD = /^收\/?支$/;
+const STATE_HEAD = /^(交易状态|当前状态)$/;
 
 function headerRow(table: string[][]): number {
-  for (let i = 0; i < Math.min(table.length - 1, 15); i++) {
+  for (let i = 0; i < Math.min(table.length - 1, HEADER_SCAN); i++) {
     const r = table[i];
     const texty = r.filter((c) => c && isNaN(money(c)) && !parseDate(c)).length;
     const next = table[i + 1];
@@ -206,10 +219,15 @@ function byHeader(table: string[][], hi: number): Mapping | null {
   // Drop identifier columns before anything else can claim them.
   head.forEach((h, j) => {
     if (j !== date && H.skip.test(h) && !H.amount.test(h) && !H.desc.test(h.replace(/number/i, ""))) used.add(j);
-    if (/account|acct|card|卡号|账号|帐号/i.test(h) && !/desc/i.test(h)) used.add(j);
+    if (/account|acct|card|卡号|账号|帐号|单号|流水号/i.test(h) && !/desc/i.test(h)) used.add(j);
   });
+  // WeChat / Alipay: claim 收/支 and the status column before money-out/in can grab them.
+  const dir = head.findIndex((h) => DIR_HEAD.test(h));
+  if (dir >= 0) used.add(dir);
+  const state = head.findIndex((h) => STATE_HEAD.test(h));
+  if (state >= 0) used.add(state);
   const balance = pick(H.balance);
-  const out = pick(H.out, /card/i);
+  const out = dir >= 0 ? -1 : pick(H.out, /card/i);
   const inn = pick(H.in, /card/i);
   let amount = -1;
   if (out < 0 || inn < 0) {
@@ -237,7 +255,10 @@ function byHeader(table: string[][], hi: number): Mapping | null {
     flip: false,
     start: hi + 1,
     order: dateOrder(data.map((r) => r[date] ?? "")),
+    ...(dir >= 0 ? { dir } : {}),
+    ...(state >= 0 ? { state } : {}),
   };
+  if (dir >= 0) return m; // the 收/支 column decides every sign
   if (amount >= 0 && data.every((r) => !(money(r[amount] ?? "") < 0))) m.sign = signColumn(data, head.length);
   // A single amount column where purchases are positive and payments negative is a credit-card export.
   if (amount >= 0) m.flip = looksLikeCardSign(data, m);
@@ -312,13 +333,23 @@ function looksLikeCardSign(data: string[][], m: Mapping): boolean {
 
 // ---------- rows → transactions ----------
 
+/** Orders that never moved money, or were fully undone. Partial refunds stay (most of the charge stands). */
+const SKIP_STATE = /交易关闭|失败|撤销|全额退款|等待付款|未付款|退款成功/;
+
 export function toTxns(table: string[][], m: Mapping): Txn[] {
   const out: Txn[] = [];
   for (const r of table.slice(m.start)) {
     const date = parseDate(r[m.date] ?? "", m.order);
     if (!date) continue;
+    if (m.state !== undefined && SKIP_STATE.test(r[m.state] ?? "")) continue;
     let amount: number;
-    if (m.amount >= 0) {
+    if (m.dir !== undefined) {
+      const d = r[m.dir] ?? "";
+      const v = Math.abs(money(r[m.amount] ?? ""));
+      if (/支出/.test(d)) amount = -v;
+      else if (/收入/.test(d)) amount = v;
+      else continue; // 不计收支 or "/": money moving between your own pockets
+    } else if (m.amount >= 0) {
       amount = money(r[m.amount] ?? "");
       if (m.flip) amount = -amount;
       if (m.sign >= 0 && DR.test(r[m.sign] ?? "")) amount = -Math.abs(amount);
@@ -329,7 +360,7 @@ export function toTxns(table: string[][], m: Mapping): Txn[] {
       if (isNaN(o) && isNaN(i)) amount = NaN;
     }
     if (isNaN(amount) || amount === 0) continue;
-    const desc = m.desc.map((j) => r[j] ?? "").filter(Boolean).join(" · ").replace(/\s+/g, " ").trim() || "—";
+    const desc = m.desc.map((j) => r[j] ?? "").filter((x) => x && x !== "/").join(" · ").replace(/\s+/g, " ").trim() || "—";
     const bal = m.balance >= 0 ? money(r[m.balance] ?? "") : NaN;
     out.push({ date, desc: scrub(desc), amount: Math.round(amount * 100) / 100, ...(isNaN(bal) ? {} : { balance: bal }) });
   }
@@ -350,7 +381,7 @@ export interface Bank {
   test: (firstRows: string[][]) => boolean;
 }
 
-const headerHas = (rs: string[][], ...words: RegExp[]) => rs.slice(0, 15).some((r) => words.every((w) => r.some((c) => w.test(c))));
+const headerHas = (rs: string[][], ...words: RegExp[]) => rs.slice(0, HEADER_SCAN).some((r) => words.every((w) => r.some((c) => w.test(c))));
 
 /**
  * Known layouts, checked in order. The generic detector does the mapping; these
@@ -358,6 +389,8 @@ const headerHas = (rs: string[][], ...words: RegExp[]) => rs.slice(0, 15).some((
  * re-checked against real files when users report a mismatch.
  */
 export const BANKS: Bank[] = [
+  { id: "wechat", name: "微信支付", test: (r) => headerHas(r, /^交易时间$/, /^交易对方$/, /^商品$/, DIR_HEAD) },
+  { id: "alipay", name: "支付宝", test: (r) => headerHas(r, /^交易(创建)?时间$/, /^交易对方$/, /^商品(说明|名称)$/, DIR_HEAD) },
   { id: "rbc", name: "RBC", test: (r) => headerHas(r, /^account type$/i, /^description 1$/i, /^cad\$$/i) },
   { id: "bmo", name: "BMO", test: (r) => headerHas(r, /first bank card|^item #$/i, /transaction type/i, /date posted/i) },
   { id: "tangerine", name: "Tangerine", test: (r) => headerHas(r, /^transaction date$/i, /^transaction$/i, /^name$/i, /^memo$/i) },
@@ -384,7 +417,11 @@ export function sorted(txns: Txn[]): Txn[] {
 /** The one entry point the UI needs. */
 export function parseCSV(input: string | Uint8Array, mapping?: Mapping): ParseResult {
   const text = typeof input === "string" ? input.replace(/^﻿/, "") : decode(input);
-  const table = rows(text);
+  return parseTable(rows(text), mapping);
+}
+
+/** Same as parseCSV for a table already split into cells (a sheet from an .xlsx file). */
+export function parseTable(table: string[][], mapping?: Mapping): ParseResult {
   const m = mapping ?? detect(table);
   const bank = BANKS.find((b) => b.test(table))?.name ?? null;
   const txns = m ? sorted(toTxns(table, m)) : [];

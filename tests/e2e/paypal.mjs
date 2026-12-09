@@ -45,7 +45,8 @@ ok("orders over the cap are refused", bigOrder.status === 400);
 // UI: sample → PayPal tab
 await p.goto(BASE);
 await p.click("[data-testid=sample]");
-await p.click("[data-testid=tab-paypal]");
+await p.click("[data-testid=nav-more]");
+await p.click("[data-testid=nav-paypal]");
 await p.waitForSelector("[data-testid=pp-pay]");
 ok("PayPal tab shows Sandbox tag", (await p.textContent(".pp-head")).includes("Sandbox"));
 await p.waitForSelector("[data-testid=pp-search-err]");

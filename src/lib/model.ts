@@ -218,6 +218,50 @@ export function reminders(s: State, today: string): Reminder[] {
   return out.filter((r) => !gone.has(r.id));
 }
 
+export interface Week {
+  /** Oldest first, ending today. `spent` is null on days nothing was logged. */
+  days: { date: string; spent: number | null }[];
+  /** Usual everyday spending per day, the yardstick for each bar. */
+  usual: number;
+  /** Days logged in the window, and what they add up to. */
+  logged: number;
+  total: number;
+  /** Logged total minus `usual` × logged days: negative means spent less than usual. */
+  vsUsual: number;
+  /** Consecutive logged days ending today (or yesterday, if today isn't logged yet). */
+  streak: number;
+  /** Consecutive logged days, same end, each at or under `usual`. */
+  underStreak: number;
+}
+
+/** The last `n` days of check-ins, for the small history on Today. */
+export function week(s: State, today: string, n = 7): Week {
+  const act = actuals(s.checkins);
+  const usual = effectiveDaily(s, today);
+  const days = Array.from({ length: n }, (_, k) => {
+    const date = addDays(today, k - n + 1);
+    return { date, spent: act[date] ?? null };
+  });
+  const loggedDays = days.filter((d) => d.spent !== null);
+  const total = r2(loggedDays.reduce((t, d) => t + d.spent!, 0));
+  // Streaks run back from today; an unlogged today doesn't break them yet.
+  let streak = 0;
+  let underStreak = 0;
+  let under = true;
+  for (let k = 0; k < 400; k++) {
+    const date = addDays(today, -k);
+    const v = act[date];
+    if (v === undefined) {
+      if (k === 0) continue;
+      break;
+    }
+    streak++;
+    if (under && v <= usual) underStreak++;
+    else under = false;
+  }
+  return { days, usual, logged: loggedDays.length, total, vsUsual: r2(total - usual * loggedDays.length), streak, underStreak };
+}
+
 /** 8 random base-36 characters for local ids (goals, savings, extras). */
 export function uid(): string {
   const b = new Uint8Array(8);

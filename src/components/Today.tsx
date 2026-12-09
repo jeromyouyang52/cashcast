@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * The daily brief. Four things, top to bottom: one sentence, today's number, a 3-second
- * check-in, and at most two reminders. Everything else lives one tab away.
+ * The daily brief, top to bottom: one sentence, today's number, a 3-second
+ * check-in, at most two reminders, and the last 7 days. Everything else lives one tab away.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { allowance, effectiveDaily, project, reminders, savingsPlan, uid, type Reminder } from "@/lib/model";
+import { allowance, effectiveDaily, project, reminders, savingsPlan, uid, week, type Reminder } from "@/lib/model";
+import { WeekCard } from "./WeekCard";
 import type { State } from "@/lib/types";
 import { cash, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 import { brief, card, logged, when } from "@/lib/voice";
@@ -21,6 +22,7 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
   const f = useMemo(() => project(state, today), [state, today]);
   const daily = effectiveDaily(state, today);
   const cards = useMemo(() => reminders(state, today).slice(0, 2), [state, today]);
+  const wk = useMemo(() => week(state, today), [state, today]);
   const [sheet, setSheet] = useState<"log" | "why" | null>(null);
 
   const dismiss = (id: string) => onChange({ ...state, dismissed: [...state.dismissed, id] });
@@ -85,6 +87,8 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
           })}
         </ul>
       )}
+
+      <WeekCard w={wk} today={today} lang={lang} onLog={() => setSheet("log")} />
 
       {sheet === "log" && <LogSheet state={state} today={today} lang={lang} daily={daily} onClose={() => setSheet(null)} onChange={onChange} />}
       {sheet === "why" && (

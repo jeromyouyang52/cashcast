@@ -36,6 +36,9 @@ Get sandbox credentials at developer.paypal.com → Apps & Credentials → **San
 ## Install it / offline
 Cashcast is a PWA: on a phone, *Add to Home Screen* (iOS Share menu, Android install prompt) and it opens like an app. A small service worker (`public/sw.js`) caches the app shell so it opens with no connection. Your numbers live in localStorage, never in that cache, and `/api/*` is never cached.
 
+## WeChat Pay and Alipay bills
+Import → choose the bill file. WeChat Pay (.xlsx or .csv) and Alipay (.csv, GBK) are recognised by their headers; the 收/支 column sets each sign, and transfers between your own pockets (零钱提现, 余额宝, 不计收支), closed orders and full refunds are skipped. These bills carry no balance, so the confirm step asks for one. The `.xlsx` reader (`src/lib/xlsx.ts`) uses the browser's own `DecompressionStream`; nothing is uploaded.
+
 ## Currency
 Settings → **Currency** picks the symbol shown everywhere (C$ by default; US$, ¥, HK$, NT$, €, £, A$, S$, JP¥). Only the symbol changes; nothing is converted. Backups carry the choice. The PayPal tab keeps the sandbox account's own currency.
 

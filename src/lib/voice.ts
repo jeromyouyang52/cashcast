@@ -4,7 +4,7 @@
  * To change the tone, edit here; nothing else in the app composes sentences.
  */
 import type { Category } from "./insights";
-import type { Allowance, Reminder, SavingsPlan } from "./model";
+import type { Allowance, Reminder, SavingsPlan, Week } from "./model";
 import { diffDays } from "./dates";
 import { cash, dateLong, type Lang } from "./ui";
 
@@ -79,6 +79,25 @@ export function logged(a: Allowance, t: T): string | null {
   return a.spentToday > a.perDay
     ? t(`Logged ${cash(a.spentToday)} today. Tomorrow's number adjusts.`, `今天记了 ${cash(a.spentToday)}，明天的额度会自动调整。`)
     : t(`Logged ${cash(a.spentToday)} today.`, `今天记了 ${cash(a.spentToday)}。`);
+}
+
+/** The two lines under the 7-day bars: how the week went, then a streak if there is one. */
+export function weekLines(w: Week, t: T): [string, string | null] {
+  if (!w.logged) return [t("Log a few days and your week shows up here.", "记上几天，这里就会画出你的一周。"), null];
+  const days = w.logged === 1 ? t("1 day", "1 天") : t(`${w.logged} days`, `${w.logged} 天`);
+  const near = Math.abs(w.vsUsual) < Math.max(5, w.usual * 0.1 * w.logged);
+  const first = near
+    ? t(`${cash(w.total)} over ${days} logged, about your usual.`, `记了 ${days}，共 ${cash(w.total)}，和平时差不多。`)
+    : w.vsUsual < 0
+      ? t(`${cash(w.total)} over ${days} logged, ${cash(-w.vsUsual)} less than usual.`, `记了 ${days}，共 ${cash(w.total)}，比平时少花 ${cash(-w.vsUsual)}。`)
+      : t(`${cash(w.total)} over ${days} logged, ${cash(w.vsUsual)} more than usual.`, `记了 ${days}，共 ${cash(w.total)}，比平时多花 ${cash(w.vsUsual)}。`);
+  const second =
+    w.underStreak >= 2
+      ? t(`${w.underStreak} days in a row at or under ${cash(w.usual)}.`, `连续 ${w.underStreak} 天没超过 ${cash(w.usual)}。`)
+      : w.streak >= 2
+        ? t(`Logged ${w.streak} days in a row.`, `已经连续记了 ${w.streak} 天。`)
+        : null;
+  return [first, second];
 }
 
 /** Card text for a reminder: [title, detail]. */
