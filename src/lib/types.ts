@@ -160,4 +160,6 @@ export interface State {
   notes: Note[];
   /** Ids of reminders the user swiped away. */
   dismissed: string[];
+  /** Display currency (ISO code). Only the symbol changes; nothing is converted. Missing = CAD. */
+  currency?: string;
 }

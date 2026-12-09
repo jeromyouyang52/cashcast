@@ -5,9 +5,9 @@ import { exportFile, validate } from "@/lib/store";
 import type { State } from "@/lib/types";
 import { sunnyLine } from "@/lib/forecast";
 import { effectiveDaily } from "@/lib/model";
-import { cad, dateLong, tr, type Lang } from "@/lib/ui";
+import { cash, CURRENCY_LIST, dateLong, isCurrency, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 
-const num = (v: string) => Number(v.replace(/[,$\s]/g, ""));
+const num = parseAmount;
 
 function Field({ id, label, value, signed, onSave }: { id: string; label: string; value: number; signed?: boolean; onSave: (n: number) => void }) {
   const [v, setV] = useState(String(value));
@@ -19,7 +19,7 @@ function Field({ id, label, value, signed, onSave }: { id: string; label: string
         <label htmlFor={id}>{label}</label>
       </dt>
       <dd>
-        <span className="prefix">C$</span>
+        <span className="prefix">{sym()}</span>
         <input id={id} inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} onBlur={() => ok && n !== value && onSave(n)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} />
       </dd>
     </div>
@@ -90,7 +90,27 @@ export function Settings({
             </select>
           </dd>
         </div>
+        <div>
+          <dt>
+            <label htmlFor="s-cur">{t("Currency", "货币")}</label>
+          </dt>
+          <dd>
+            <select
+              id="s-cur"
+              data-testid="currency"
+              value={state.currency ?? "CAD"}
+              onChange={(e) => isCurrency(e.target.value) && onChange({ ...state, currency: e.target.value })}
+            >
+              {CURRENCY_LIST.map((c) => (
+                <option key={c.code} value={c.code}>
+                  {c.sym} · {lang === "zh" ? c.zh : c.en}
+                </option>
+              ))}
+            </select>
+          </dd>
+        </div>
       </dl>
+      <p className="quiet">{t("The symbol only — amounts are never converted.", "只换符号，金额不做换算。")}</p>
 
       <ul className="rows">
         <li>
@@ -151,7 +171,7 @@ export function Settings({
           e.target.value = "";
         }}
       />
-      <p className="quiet">{t(`Sunny days above ${cad(sunnyLine(state.safety, effectiveDaily(state, today)))}.`, `余额高于 ${cad(sunnyLine(state.safety, effectiveDaily(state, today)))} 为晴。`)}</p>
+      <p className="quiet">{t(`Sunny days above ${cash(sunnyLine(state.safety, effectiveDaily(state, today)))}.`, `余额高于 ${cash(sunnyLine(state.safety, effectiveDaily(state, today)))} 为晴。`)}</p>
     </section>
   );
 }

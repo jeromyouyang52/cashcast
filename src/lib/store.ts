@@ -5,6 +5,7 @@
  */
 import { DEFAULT_SAVE_PCT } from "./model";
 import type { State } from "./types";
+import { isCurrency } from "./ui";
 
 const KEY = "cashcast.v1";
 
@@ -71,6 +72,7 @@ export function validate(x: unknown): State | null {
     savePct: isNum(s.savePct) && s.savePct! >= 0 && s.savePct! <= 1 ? s.savePct! : DEFAULT_SAVE_PCT,
     notes: arr(s.notes, (n) => typeof n.id === "string" && typeof n.kind === "string" && typeof n.name === "string" && isNum(n.amount)),
     dismissed: Array.isArray(s.dismissed) ? s.dismissed.filter((d): d is string => typeof d === "string").slice(-500) : [],
+    ...(isCurrency(s.currency) ? { currency: s.currency } : {}),
   };
 }
 

@@ -5,12 +5,12 @@ import { useState } from "react";
 import { addDays, today } from "@/lib/dates";
 import { uid } from "@/lib/model";
 import type { Cadence, Kind, Recurring, State } from "@/lib/types";
-import { CADENCE, KIND, tr, type Lang } from "@/lib/ui";
+import { CADENCE, KIND, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 
 const KINDS: Kind[] = ["income", "bill", "sub"];
 const CADENCES: Cadence[] = ["weekly", "biweekly", "monthly", "yearly"];
 
-const num = (v: string) => (v.trim() === "" ? NaN : Number(v.replace(/[,$\s]/g, "")));
+const num = (v: string) => (v.trim() === "" ? NaN : parseAmount(v));
 const show = (x: number, signed = false) => (Number.isFinite(x) ? String(Math.round((signed ? x : Math.abs(x)) * 100) / 100) : "");
 
 /** Uncontrolled so typing "12." isn't rewritten mid-keystroke. */
@@ -68,7 +68,7 @@ export function Confirm({ draft, lang, onDone, onCancel }: { draft: State; lang:
             <label htmlFor="bal">{t("Balance today", "今天的余额")}</label>
           </dt>
           <dd>
-            <span className="prefix">C$</span>
+            <span className="prefix">{sym()}</span>
             <Num id="bal" signed value={s.balance} autoFocus={!Number.isFinite(s.balance)} onValue={(v) => set({ balance: v, asOf: today() })} />
           </dd>
         </div>
@@ -77,7 +77,7 @@ export function Confirm({ draft, lang, onDone, onCancel }: { draft: State; lang:
             <label htmlFor="safe">{t("Safety line", "安全线")}</label>
           </dt>
           <dd>
-            <span className="prefix">C$</span>
+            <span className="prefix">{sym()}</span>
             <Num id="safe" value={s.safety} onValue={(v) => set({ safety: Math.max(0, v) })} />
           </dd>
         </div>
@@ -86,7 +86,7 @@ export function Confirm({ draft, lang, onDone, onCancel }: { draft: State; lang:
             <label htmlFor="daily">{t("Everyday spending", "日常花销")}</label>
           </dt>
           <dd>
-            <span className="prefix">C$</span>
+            <span className="prefix">{sym()}</span>
             <Num id="daily" value={s.daily} onValue={(v) => set({ daily: Math.max(0, v) })} />
             <span className="suffix">{t("/day", "/天")}</span>
           </dd>

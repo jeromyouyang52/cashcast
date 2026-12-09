@@ -1,4 +1,12 @@
-# Cashcast — status (2026-11-09)
+# Cashcast — status (2026-12-08)
+
+## 2026-12-08: v0.5 upgrade
+- Toolchain: Next 16.5.1, React 19.3.1, pinned dev deps (vitest 5.1.2, Playwright 1.65.2, @types/*), package-lock committed, `npm run typecheck` / `npm run check`, Node >=22. `tsc` was failing before (no React types); now clean.
+- CI: GitHub Actions runs unit tests, build and typecheck on every push and PR.
+- Currency: Settings → Currency (10 symbols, no conversion), stored in State and backups. `cad()` → `cash()`; one shared `parseAmount()`.
+- PWA: web manifest, PNG + maskable icons generated from the logo, service worker for offline, iOS home-screen meta.
+- Security: shared per-IP rate limiter (PayPal writes 30 / 10 min → 429; Copilot 40 / 10 min), HSTS, COOP/CORP, tighter CSP; `uid()` uses crypto randomness.
+- Tests: 102 unit; app e2e, PayPal e2e and Copilot e2e all pass.
 
 Live: https://cashcast-beta.vercel.app (Vercel project `cashcast`, prj_zXu1BgkBMkXn5cpD5EJ3rttWi8Mn). Separate from Rollvest.
 

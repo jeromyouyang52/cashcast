@@ -15,8 +15,30 @@ export function sameOrigin(req: Request): boolean {
   return !origin || origin === new URL(req.url).origin;
 }
 
+/**
+ * Small per-instance limiter so a public demo URL can't be used to hammer the sandbox or drain the
+ * free AI quota. Keyed by bucket + client IP; nothing else is kept, and the table is bounded.
+ */
+const hits = new Map<string, { n: number; since: number }>();
+export function limited(req: Request, bucket: string, max: number, windowMs = 10 * 60_000, now = Date.now()): boolean {
+  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local";
+  const key = `${bucket}|${ip}`;
+  const h = hits.get(key);
+  if (!h || now - h.since > windowMs) {
+    if (hits.size >= 5000) hits.clear();
+    hits.set(key, { n: 1, since: now });
+    return false;
+  }
+  return ++h.n > max;
+}
+export const _resetLimits = () => hits.clear();
+
+/** Writes per IP per 10 minutes across /api/paypal/* (test orders, captures, refunds). */
+const WRITE_LIMIT = 30;
+
 export async function handle(route: string, req: Request, fn: (c: Config) => Promise<unknown>, opts: { write?: boolean } = {}): Promise<Response> {
   if (opts.write && !sameOrigin(req)) return json({ error: "CROSS_ORIGIN" }, 403);
+  if (opts.write && limited(req, "paypal-write", WRITE_LIMIT)) return json({ error: "RATE_LIMITED" }, 429);
   let c: Config | null;
   try {
     c = config();

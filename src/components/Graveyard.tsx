@@ -7,7 +7,7 @@
  */
 import { useState } from "react";
 import type { State } from "@/lib/types";
-import { cad, CADENCE, helpLink, PER_YEAR, tr, type Lang } from "@/lib/ui";
+import { cash, CADENCE, helpLink, PER_YEAR, tr, type Lang } from "@/lib/ui";
 import { Tombstone } from "./Icons";
 
 export function Graveyard({ state, lang, onChange }: { state: State; lang: Lang; onChange: (s: State) => void }) {
@@ -34,12 +34,12 @@ export function Graveyard({ state, lang, onChange }: { state: State; lang: Lang;
       <dl className="yard-sum">
         <div>
           <dt>{t("A year", "一年")}</dt>
-          <dd className="num">{cad(paying)}</dd>
+          <dd className="num">{cash(paying)}</dd>
         </div>
         {saved > 0 && (
           <div className="saved" data-testid="saved">
             <dt>{t("Saved a year", "一年省下")}</dt>
-            <dd className="num">{cad(saved)}</dd>
+            <dd className="num">{cash(saved)}</dd>
           </div>
         )}
       </dl>
@@ -52,12 +52,12 @@ export function Graveyard({ state, lang, onChange }: { state: State; lang: Lang;
               <button className="stone-btn" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen}>
                 <Tombstone bloom={!!s.cancelled} />
                 <span className="stone-name">{s.name}</span>
-                <span className="num stone-year">{t(`${cad(yearly(s.amount, s.cadence))}/yr`, `${cad(yearly(s.amount, s.cadence))}/年`)}</span>
+                <span className="num stone-year">{t(`${cash(yearly(s.amount, s.cadence))}/yr`, `${cash(yearly(s.amount, s.cadence))}/年`)}</span>
               </button>
               {isOpen && (
                 <div className="stone-more">
                   <span className="quiet num">
-                    {cad(Math.abs(s.amount), true)} · {t(...CADENCE[s.cadence])}
+                    {cash(Math.abs(s.amount), true)} · {t(...CADENCE[s.cadence])}
                   </span>
                   {s.cancelled ? (
                     <button className="btn" onClick={() => set(s.id, false)}>

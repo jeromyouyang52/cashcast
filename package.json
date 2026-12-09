@@ -1,25 +1,33 @@
 {
   "name": "cashcast",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:watch": "vitest",
+    "check": "npm test && npm run build && npm run typecheck",
     "e2e": "node tests/e2e/run.mjs",
     "e2e:paypal": "node tests/e2e/paypal.mjs",
     "e2e:copilot": "node tests/e2e/copilot-ai.mjs"
   },
   "dependencies": {
-    "next": "16.4.5",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "playwright": "1.65.2",
     "typescript": "5.9.3",
-    "vitest": "*",
-    "playwright": "*"
+    "vitest": "5.1.2"
   },
-  "engines": { "node": "22.x" }
+  "engines": {
+    "node": ">=22"
+  }
 }

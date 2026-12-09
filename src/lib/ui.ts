@@ -24,11 +24,50 @@ export function saveLang(l: Lang) {
   }
 }
 
-/** C$1,234 or C$1,234.56. Negative shows as −C$12. */
-export function cad(x: number, cents = false): string {
-  const s = Math.abs(x).toLocaleString("en-CA", { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-  return `${x < 0 ? "−" : ""}C$${s}`;
+/**
+ * Display currency. Cashcast never converts anything: this only changes the symbol in front of
+ * the user's own numbers. One per device, kept in State so backups carry it.
+ */
+export const CURRENCY_LIST = [
+  { code: "CAD", sym: "C$", en: "Canadian dollar", zh: "加元", cents: true },
+  { code: "USD", sym: "US$", en: "US dollar", zh: "美元", cents: true },
+  { code: "CNY", sym: "¥", en: "Chinese yuan", zh: "人民币", cents: true },
+  { code: "HKD", sym: "HK$", en: "Hong Kong dollar", zh: "港币", cents: true },
+  { code: "TWD", sym: "NT$", en: "New Taiwan dollar", zh: "新台币", cents: true },
+  { code: "EUR", sym: "€", en: "Euro", zh: "欧元", cents: true },
+  { code: "GBP", sym: "£", en: "British pound", zh: "英镑", cents: true },
+  { code: "AUD", sym: "A$", en: "Australian dollar", zh: "澳元", cents: true },
+  { code: "SGD", sym: "S$", en: "Singapore dollar", zh: "新加坡元", cents: true },
+  { code: "JPY", sym: "JP¥", en: "Japanese yen", zh: "日元", cents: false },
+] as const;
+export type CurrencyCode = (typeof CURRENCY_LIST)[number]["code"];
+export const DEFAULT_CURRENCY: CurrencyCode = "CAD";
+export const isCurrency = (v: unknown): v is CurrencyCode => CURRENCY_LIST.some((c) => c.code === v);
+
+let current: (typeof CURRENCY_LIST)[number] = CURRENCY_LIST[0];
+
+/** Called by the app shell before it renders, from the saved State. */
+export function setCurrency(code: string | undefined): void {
+  current = CURRENCY_LIST.find((c) => c.code === code) ?? CURRENCY_LIST[0];
 }
+
+/** The symbol for input prefixes: "C$", "¥", "€"… */
+export const sym = (): string => current.sym;
+
+/** C$1,234 or C$1,234.56. Negative shows as −C$12. Currencies without cents (JPY) never show them. */
+export function cash(x: number, cents = false): string {
+  const c = cents && current.cents;
+  const s = Math.abs(x).toLocaleString("en-CA", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
+  return `${x < 0 ? "−" : ""}${current.sym}${s}`;
+}
+
+/** Strip symbols, spaces and thousands separators from a typed amount. "C$1,200" → 1200. */
+export const parseAmount = (v: string): number =>
+  Number(
+    v
+      .replace(/[,\s$¥€£]/g, "")
+      .replace(/^(-?)[A-Za-z]{1,3}(?=[\d.])/, "$1"),
+  );
 
 const utc = (d: ISODate) => new Date(`${d}T12:00:00Z`);
 

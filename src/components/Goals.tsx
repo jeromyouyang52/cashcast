@@ -8,10 +8,10 @@ import { useState } from "react";
 import { diffDays } from "@/lib/dates";
 import { savedFor, uid } from "@/lib/model";
 import type { State } from "@/lib/types";
-import { cad, dateLong, tr, type Lang } from "@/lib/ui";
+import { cash, dateLong, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 
 const MAX = 3;
-const num = (v: string) => Number(v.replace(/[,$\s]/g, ""));
+const num = parseAmount;
 
 export function Goals({ state, today, lang, onChange }: { state: State; today: string; lang: Lang; onChange: (s: State) => void }) {
   const t = tr(lang);
@@ -55,7 +55,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
               <div className="goal-head">
                 <strong>{g.name}</strong>
                 <span className="num">
-                  {cad(saved)} <span className="quiet">/ {cad(g.target)}</span>
+                  {cash(saved)} <span className="quiet">/ {cash(g.target)}</span>
                 </span>
               </div>
               <div className="goal-bar" role="progressbar" aria-valuenow={Math.floor(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={g.name}>
@@ -65,7 +65,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
                 <p className="quiet">
                   {done
                     ? t("Done. Nice.", "完成了！")
-                    : t(`${cad(perMonth!)} a month gets you there by ${dateLong(g.by!, lang)}.`, `每月存 ${cad(perMonth!)}，${dateLong(g.by!, lang)}就能到。`)}
+                    : t(`${cash(perMonth!)} a month gets you there by ${dateLong(g.by!, lang)}.`, `每月存 ${cash(perMonth!)}，${dateLong(g.by!, lang)}就能到。`)}
                 </p>
               )}
               <form
@@ -75,7 +75,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
                   put(g.id);
                 }}
               >
-                <span aria-hidden="true">C$</span>
+                <span aria-hidden="true">{sym()}</span>
                 <input inputMode="decimal" value={amount[g.id] ?? ""} onChange={(e) => setAmount({ ...amount, [g.id]: e.target.value })} aria-label={t(`Amount for ${g.name}`, `存入${g.name}的金额`)} placeholder="0" />
                 <button className="btn small">{t("I set this aside", "存了")}</button>
               </form>
@@ -84,7 +84,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
                   {recent.map((x) => (
                     <li key={x.id}>
                       <span>
-                        {dateLong(x.date, lang)} · <span className="num">{cad(x.amount, true)}</span>
+                        {dateLong(x.date, lang)} · <span className="num">{cash(x.amount, true)}</span>
                       </span>
                       <button className="x" onClick={() => onChange({ ...state, saves: state.saves.filter((y) => y.id !== x.id) })} aria-label={t("Remove", "删除")}>
                         ×
@@ -127,7 +127,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
           <div>
             <label htmlFor="g-target">{t("Amount", "金额")}</label>
             <span className="row-in">
-              <span className="prefix">C$</span>
+              <span className="prefix">{sym()}</span>
               <input id="g-target" inputMode="decimal" value={target} onChange={(e) => setTarget(e.target.value)} placeholder="1000" data-testid="goal-target" />
             </span>
           </div>

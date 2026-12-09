@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { changed, sunnyLine } from "@/lib/forecast";
 import { dryDays, effectiveDaily, project, uid } from "@/lib/model";
 import type { Day, Extra, Flow, State, Weather } from "@/lib/types";
-import { cad, dateLong, dayName, dom, tr, WEATHER, type Lang } from "@/lib/ui";
+import { cash, dateLong, dayName, dom, sym, tr, WEATHER, type Lang } from "@/lib/ui";
 import { CountUp } from "./CountUp";
 import { WeatherIcon } from "./Icons";
 import { Sky } from "./Sky";
@@ -140,7 +140,7 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
         data-date={d.date}
         data-weather={d.weather}
         onClick={() => tapDay(d.date)}
-        aria-label={`${dateLong(d.date, lang)}, ${w(d.weather)}, ${cad(d.end)}`}
+        aria-label={`${dateLong(d.date, lang)}, ${w(d.weather)}, ${cash(d.end)}`}
       >
         <span className="d-name">{big ? dom(d.date) : dayName(d.date, lang, i === 0 ? today : undefined)}</span>
         <WeatherIcon key={d.weather} w={d.weather} size={big ? 22 : 28} />
@@ -160,12 +160,12 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
           <span>
             {f.warning.weather === "storm"
               ? t(
-                  `${dateLong(f.warning.date, lang)}: ${cad(f.warning.short)} short${f.warning.cause ? ` after ${f.warning.cause.label}` : ""}.`,
-                  `${dateLong(f.warning.date, lang)}${f.warning.cause ? `，${f.warning.cause.label} 之后` : ""}预计透支 ${cad(f.warning.short)}。`,
+                  `${dateLong(f.warning.date, lang)}: ${cash(f.warning.short)} short${f.warning.cause ? ` after ${f.warning.cause.label}` : ""}.`,
+                  `${dateLong(f.warning.date, lang)}${f.warning.cause ? `，${f.warning.cause.label} 之后` : ""}预计透支 ${cash(f.warning.short)}。`,
                 )
               : t(
-                  `${dateLong(f.warning.date, lang)}: ${cad(f.warning.short)} under your safety line${f.warning.cause ? ` after ${f.warning.cause.label}` : ""}.`,
-                  `${dateLong(f.warning.date, lang)}${f.warning.cause ? `，${f.warning.cause.label} 之后` : ""}低于安全线 ${cad(f.warning.short)}。`,
+                  `${dateLong(f.warning.date, lang)}: ${cash(f.warning.short)} under your safety line${f.warning.cause ? ` after ${f.warning.cause.label}` : ""}.`,
+                  `${dateLong(f.warning.date, lang)}${f.warning.cause ? `，${f.warning.cause.label} 之后` : ""}低于安全线 ${cash(f.warning.short)}。`,
                 )}
           </span>
         </p>
@@ -231,7 +231,7 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
                   }
                 }}
               >
-                {a.label} <span className="num">{cad(p.amount)}</span>
+                {a.label} <span className="num">{cash(p.amount)}</span>
               </button>
             );
           })}
@@ -239,10 +239,10 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
             className="chip custom"
             onSubmit={(e) => {
               e.preventDefault();
-              if (customOk) setArmed({ label: cad(customAmount), amount: customAmount });
+              if (customOk) setArmed({ label: cash(customAmount), amount: customAmount });
             }}
           >
-            <span aria-hidden="true">C$</span>
+            <span aria-hidden="true">{sym()}</span>
             <input inputMode="decimal" value={custom} onChange={(e) => setCustom(e.target.value)} aria-label={t("Other amount", "其他金额")} placeholder="0" />
             <button disabled={!customOk} aria-label={t("Use this amount", "用这个金额")}>
               →
@@ -271,7 +271,7 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
             {extras.map((x) => (
               <li key={x.id}>
                 <span>
-                  {dateLong(x.date, lang)} · {x.label} <span className="num">{cad(-x.amount)}</span>
+                  {dateLong(x.date, lang)} · {x.label} <span className="num">{cash(-x.amount)}</span>
                 </span>
                 <button className="x" onClick={() => removeExtra(x.id)} aria-label={t("Remove", "删除")}>
                   ×
@@ -284,7 +284,7 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
 
       {drag && (
         <div className="ghost" style={{ left: drag.x, top: drag.y }} aria-hidden="true">
-          {drag.a.label} {cad(drag.a.amount)}
+          {drag.a.label} {cash(drag.a.amount)}
         </div>
       )}
 
@@ -318,7 +318,7 @@ function DaySheet({ d, state, lang, onClose, onRemove }: { d: Day; state: State;
         <dl className="ledger">
           <div>
             <dt>{t("Start", "开始")}</dt>
-            <dd className="num">{cad(d.start, true)}</dd>
+            <dd className="num">{cash(d.start, true)}</dd>
           </div>
           {d.flows.map((fl, i) => (
             <div key={i} className={fl.kind}>
@@ -330,18 +330,18 @@ function DaySheet({ d, state, lang, onClose, onRemove }: { d: Day; state: State;
                   </button>
                 )}
               </dt>
-              <dd className={`num ${fl.amount > 0 ? "in" : ""}`}>{(fl.amount > 0 ? "+" : "") + cad(fl.amount, true)}</dd>
+              <dd className={`num ${fl.amount > 0 ? "in" : ""}`}>{(fl.amount > 0 ? "+" : "") + cash(fl.amount, true)}</dd>
             </div>
           ))}
           <div className="total">
             <dt>{t("End", "结束")}</dt>
-            <dd className="num">{cad(d.end, true)}</dd>
+            <dd className="num">{cash(d.end, true)}</dd>
           </div>
         </dl>
         <p className="rule">
           {t(
-            `Sunny ≥ ${cad(sunny)} · Cloudy ≥ ${cad(state.safety)} · Rain ≥ C$0 · Storm < C$0`,
-            `晴 ≥ ${cad(sunny)} · 多云 ≥ ${cad(state.safety)} · 雨 ≥ C$0 · 暴雨 < C$0`,
+            `Sunny ≥ ${cash(sunny)} · Cloudy ≥ ${cash(state.safety)} · Rain ≥ C$0 · Storm < C$0`,
+            `晴 ≥ ${cash(sunny)} · 多云 ≥ ${cash(state.safety)} · 雨 ≥ C$0 · 暴雨 < C$0`,
           )}
         </p>
       </div>

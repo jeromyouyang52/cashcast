@@ -7,3 +7,5 @@ docs/backup-sample.json
 next-env.d.ts
 .env*.local
 .env
+docs/screenshots/
+.claude/

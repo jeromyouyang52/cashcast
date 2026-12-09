@@ -15,7 +15,7 @@ import { PayPal } from "./PayPal";
 import { sampleCSV } from "@/lib/sample";
 import { load, save, wipe } from "@/lib/store";
 import type { State } from "@/lib/types";
-import { initialLang, saveLang, tr, type Lang } from "@/lib/ui";
+import { initialLang, saveLang, setCurrency, tr, type Lang } from "@/lib/ui";
 import { Confirm } from "./Confirm";
 import { ForecastView } from "./Forecast";
 import { Goals } from "./Goals";
@@ -71,6 +71,12 @@ export default function App() {
       window.history.replaceState(null, "", window.location.pathname);
     }
     setReady(true);
+    // Offline support (public/sw.js). Dev mode skips it so hot reload never serves stale files.
+    if (process.env.NODE_ENV === "production" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {
+        /* no offline mode; the app still works online */
+      });
+    }
   }, []);
 
   useEffect(() => {
@@ -96,9 +102,9 @@ export default function App() {
       setError(null);
       setTable(null);
       setImportOpen(false);
-      setDraft(fromTxns(txns, todayISO(), "csv"));
+      setDraft({ ...fromTxns(txns, todayISO(), "csv"), ...(state?.currency ? { currency: state.currency } : {}) });
     },
-    [],
+    [state?.currency],
   );
 
   const readFile = useCallback(
@@ -215,6 +221,9 @@ export default function App() {
 
   if (!ready) return <main className="shell" />;
 
+  // Display currency is a formatting setting read by cash()/sym() during this render.
+  setCurrency(draft?.currency ?? state?.currency);
+
   const foot = (
     <footer className="foot">
       <span>{t("A cash-flow calculator, not financial advice.", "现金流计算工具，不构成财务建议。")}</span>
@@ -258,7 +267,7 @@ export default function App() {
             setDraft(null);
             setView("today");
             // A new bank file replaces the numbers, not the user's own goals, savings and check-ins.
-            commit(state && state.source !== "demo" && s !== state ? { ...s, goals: state.goals, saves: state.saves, checkins: state.checkins, savePct: state.savePct, dismissed: state.dismissed } : s);
+            commit(state && state.source !== "demo" && s !== state ? { ...s, goals: state.goals, saves: state.saves, checkins: state.checkins, savePct: state.savePct, dismissed: state.dismissed, currency: state.currency } : s);
           }}
         />
         {foot}

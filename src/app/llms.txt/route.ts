@@ -36,7 +36,7 @@ Warning: first rain or storm in the next 7 days, with the biggest outflow before
 - Check-in: "today I spent about X" (one number, no categories). It replaces the average on that day and moves the balance forward.
   Everyday spending = (file average × 14 + logged days in the last 28) ÷ (14 + logged days).
 - Payday (pay date within the last 2 days, nothing set aside yet this cycle): surplus = lowest balance before next pay − safety line;
-  suggestion = surplus × save % (default 50%), rounded down to C$10.
+  suggestion = surplus × save % (default 50%), rounded down to 10 (in the display currency; C$ by default, set in Settings, never converted).
 - Goals: up to 3, local only. "I set this aside" lowers the forecast from that day. No money moves.
 - Reminders (max 2 shown, swipe away for good): payday saving > bills in the next 3 days > price rise on a bill/subscription >
   new merchant in the last 14 days at > 3× a typical purchase (≥ C$50) > a category's last 30 days ≥ 130% and ≥ C$40 above its usual.

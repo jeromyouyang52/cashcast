@@ -33,7 +33,15 @@ Sandbox buyer credentials for judging are provided in the Devpost submission's t
 
 Get sandbox credentials at developer.paypal.com → Apps & Credentials → **Sandbox** → Create App. Turn on *Transaction Search* in the app's features to list account activity (it can lag a few hours; payments made in Cashcast show immediately either way).
 
+## Install it / offline
+Cashcast is a PWA: on a phone, *Add to Home Screen* (iOS Share menu, Android install prompt) and it opens like an app. A small service worker (`public/sw.js`) caches the app shell so it opens with no connection. Your numbers live in localStorage, never in that cache, and `/api/*` is never cached.
+
+## Currency
+Settings → **Currency** picks the symbol shown everywhere (C$ by default; US$, ¥, HK$, NT$, €, £, A$, S$, JP¥). Only the symbol changes; nothing is converted. Backups carry the choice. The PayPal tab keeps the sandbox account's own currency.
+
 ## Safety rails
+- **Rate limits.** PayPal write routes (test orders, captures, refunds) allow 30 per IP per 10 minutes (`429 RATE_LIMITED`); Copilot allows 40, then falls back to templates.
+- **Headers.** Strict CSP (`connect-src 'self'`, `object-src 'none'`, no framing), HSTS, COOP/CORP same-origin, no referrer.
 - **Sandbox only.** The API host is hard-coded to `api-m.sandbox.paypal.com`. `PAYPAL_ENV` other than `sandbox`, or any `PAYPAL_API_BASE` that isn't `http://localhost`/`127.0.0.1` (a test mock), is refused with `LIVE_REFUSED`. Approval links that aren't on `sandbox.paypal.com` are rejected.
 - **Human in the loop.** Refunds need two presses in the UI and `confirmed: true` on the request; POSTs must be same-origin; refunds use idempotency keys.
 - **Secrets stay on the server.** Credentials are read from server env only (never `NEXT_PUBLIC_`), never returned by any route, never logged. Logs contain the route and PayPal's error name, nothing else.
@@ -41,7 +49,8 @@ Get sandbox credentials at developer.paypal.com → Apps & Credentials → **San
 - **Bank data stays in the browser.** Bank files and pasted text are parsed locally and saved in localStorage; they never reach the server or PayPal. Payer emails are dropped server-side.
 
 ## Tests
-    npm test                                   # unit: CSV formats, detection, engine, assistant, paste, PayPal client, Copilot, Gemini guardrails
+    npm run check                              # unit tests + production build + typecheck (what CI runs)
+    npm test                                   # unit: CSV formats, detection, engine, assistant, paste, PayPal client, Copilot, Gemini guardrails, currency, rate limits
     npm run build
     PAYPAL_CLIENT_ID=mock PAYPAL_CLIENT_SECRET=mock PAYPAL_API_BASE=http://127.0.0.1:4010 npx next start -p 3300 &
     npm run e2e                                # Playwright: app flows

@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { allowance, effectiveDaily, project, reminders, savingsPlan, uid, type Reminder } from "@/lib/model";
 import type { State } from "@/lib/types";
-import { cad, tr, type Lang } from "@/lib/ui";
+import { cash, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 import { brief, card, logged, when } from "@/lib/voice";
 import { CountUp } from "./CountUp";
 import { Sky } from "./Sky";
@@ -62,7 +62,7 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
                   {r.kind === "save" && (
                     <span className="note-actions">
                       <button className="btn small primary" onClick={() => saveNow(r)} data-testid="save-now">
-                        {state.goals[0] ? t(`Saved ${cad(r.plan.suggest)}`, `存了 ${cad(r.plan.suggest)}`) : t("Make a goal", "建一个目标")}
+                        {state.goals[0] ? t(`Saved ${cash(r.plan.suggest)}`, `存了 ${cash(r.plan.suggest)}`) : t("Make a goal", "建一个目标")}
                       </button>
                     </span>
                   )}
@@ -92,19 +92,19 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
           <dl className="ledger" data-testid="why">
             <div>
               <dt>{t("Balance now", "现在余额")}</dt>
-              <dd className="num">{cad(a.start, true)}</dd>
+              <dd className="num">{cash(a.start, true)}</dd>
             </div>
             {a.bind.flows.map((fl, i) => (
               <div key={i} className={fl.kind}>
                 <dt>
                   {fl.kind === "actual" ? t("Logged spending", "记下的花销") : fl.kind === "save" ? t("Set aside", "存下") : fl.label} · {when(fl.date, today, lang)}
                 </dt>
-                <dd className={`num ${fl.amount > 0 ? "in" : ""}`}>{(fl.amount > 0 ? "+" : "") + cad(fl.amount, true)}</dd>
+                <dd className={`num ${fl.amount > 0 ? "in" : ""}`}>{(fl.amount > 0 ? "+" : "") + cash(fl.amount, true)}</dd>
               </div>
             ))}
             <div>
               <dt>{t("Safety line", "安全线")}</dt>
-              <dd className="num">−{cad(state.safety, true)}</dd>
+              <dd className="num">−{cash(state.safety, true)}</dd>
             </div>
             <div>
               <dt>{t(`Spread over ${a.bind.days} ${a.bind.days === 1 ? "day" : "days"}`, `分到 ${a.bind.days} 天`)}</dt>
@@ -112,12 +112,12 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
             </div>
             <div className="total">
               <dt>{t("Per day", "每天")}</dt>
-              <dd className="num">{cad(a.perDay)}</dd>
+              <dd className="num">{cash(a.perDay)}</dd>
             </div>
             {a.spentToday !== null && (
               <div>
                 <dt>{t("Logged today", "今天已记")}</dt>
-                <dd className="num">−{cad(a.spentToday)}</dd>
+                <dd className="num">−{cash(a.spentToday)}</dd>
               </div>
             )}
           </dl>
@@ -156,7 +156,7 @@ export function Sheet({ title, lang, onClose, children }: { title: string; lang:
   );
 }
 
-const num = (v: string) => Number(v.replace(/[,$\s]/g, ""));
+const num = parseAmount;
 
 function LogSheet({ state, today, lang, daily, onClose, onChange }: { state: State; today: string; lang: Lang; daily: number; onClose: () => void; onChange: (s: State) => void }) {
   const t = tr(lang);
@@ -188,7 +188,7 @@ function LogSheet({ state, today, lang, daily, onClose, onChange }: { state: Sta
         }}
       >
         <label className="log-field">
-          <span aria-hidden="true">C$</span>
+          <span aria-hidden="true">{sym()}</span>
           <input
             autoFocus
             inputMode="decimal"
@@ -202,7 +202,7 @@ function LogSheet({ state, today, lang, daily, onClose, onChange }: { state: Sta
           <div className="chips">
             {quick.map((q) => (
               <button type="button" key={q} className="chip" onClick={() => submit(q)}>
-                {cad(q)}
+                {cash(q)}
               </button>
             ))}
           </div>

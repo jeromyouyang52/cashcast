@@ -2,7 +2,7 @@ import { REASONS, type Reason } from "@/lib/copilot";
 import { refundable, validAmount, type PPRefund, type PPTxn } from "@/lib/paypal";
 import { aiExplain, aiRefundNote } from "@/server/copilot";
 import { geminiConfig } from "@/server/gemini";
-import { body, json, sameOrigin } from "@/server/route";
+import { body, json, limited, sameOrigin } from "@/server/route";
 
 export const dynamic = "force-dynamic";
 
@@ -44,25 +44,11 @@ function readRefunds(v: unknown, captureId?: string): PPRefund[] {
   });
 }
 
-// Small per-instance limiter so a public URL can't drain the free quota.
-const hits = new Map<string, { n: number; since: number }>();
-function limited(req: Request): boolean {
-  const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local";
-  const now = Date.now();
-  const h = hits.get(ip);
-  if (!h || now - h.since > 10 * 60_000) {
-    hits.set(ip, { n: 1, since: now });
-    if (hits.size > 5000) hits.clear();
-    return false;
-  }
-  return ++h.n > 40;
-}
-
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return json({ error: "CROSS_ORIGIN" }, 403);
   const g = geminiConfig();
   if (!g) return json({ source: "template", why: "not_configured" });
-  if (limited(req)) return json({ source: "template", why: "busy" });
+  if (limited(req, "copilot", 40)) return json({ source: "template", why: "busy" });
 
   const b = await body(req);
   const t = readTxn(b.txn);

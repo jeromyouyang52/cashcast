@@ -218,8 +218,11 @@ export function reminders(s: State, today: string): Reminder[] {
   return out.filter((r) => !gone.has(r.id));
 }
 
+/** 8 random base-36 characters for local ids (goals, savings, extras). */
 export function uid(): string {
-  return Math.random().toString(36).slice(2, 10);
+  const b = new Uint8Array(8);
+  globalThis.crypto.getRandomValues(b);
+  return Array.from(b, (x) => (x % 36).toString(36)).join("");
 }
 
 /** The four quick-setup answers. Everything else is learned from daily check-ins. */

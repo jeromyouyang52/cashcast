@@ -53,7 +53,9 @@ export function PayPal({ lang, daily, returned, onReturned }: { lang: Lang; dail
           ? t("PayPal rejected the sandbox credentials.", "PayPal 拒绝了沙箱密钥。")
           : code === "LIVE_REFUSED"
             ? t("Only the PayPal sandbox is allowed.", "只允许 PayPal 沙箱。")
-            : t(`PayPal said: ${code}`, `PayPal 返回：${code}`),
+            : code === "RATE_LIMITED"
+              ? t("Too many tries. Wait a few minutes and try again.", "操作太频繁了，等几分钟再试。")
+              : t(`PayPal said: ${code}`, `PayPal 返回：${code}`),
     [t],
   );
 

@@ -8,7 +8,7 @@ import { useState } from "react";
 import { addDays } from "@/lib/dates";
 import { fromAnswers, type Answers } from "@/lib/model";
 import type { State } from "@/lib/types";
-import { cad, tr, type Lang } from "@/lib/ui";
+import { cash, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 
 type Cad = "weekly" | "biweekly" | "monthly";
 type Bill = Answers["bills"][number];
@@ -27,7 +27,7 @@ const PRESETS: { key: string; en: string; zh: string; amount: number; kind: "bil
   { key: "ai", en: "AI tools", zh: "AI 工具", amount: 28, kind: "sub" },
 ];
 
-const num = (v: string) => Number(v.replace(/[,$\s]/g, ""));
+const num = parseAmount;
 const okNum = (v: string) => v.trim() !== "" && Number.isFinite(num(v)) && num(v) >= 0;
 
 export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; today: string; onDone: (s: State) => void; onCancel: () => void }) {
@@ -84,18 +84,18 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
           <>
             <h1 id="q-h">{t("How much is in your account now?", "账户里现在有多少？")}</h1>
             <label className="log-field">
-              <span aria-hidden="true">C$</span>
+              <span aria-hidden="true">{sym()}</span>
               <input autoFocus inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} aria-label={t("Balance now", "现在余额")} data-testid="q-balance" />
             </label>
             <h2>{t("A normal week of everyday spending", "平时一周的日常花销")}</h2>
             <div className="chips">
               {["150", "250", "400"].map((w) => (
                 <button type="button" key={w} className={`chip ${weekly === w ? "on" : ""}`} aria-pressed={weekly === w} onClick={() => setWeekly(w)}>
-                  {cad(Number(w))}
+                  {cash(Number(w))}
                 </button>
               ))}
               <span className="chip custom">
-                <span aria-hidden="true">C$</span>
+                <span aria-hidden="true">{sym()}</span>
                 <input inputMode="decimal" value={["150", "250", "400"].includes(weekly) ? "" : weekly} placeholder="…" onChange={(e) => setWeekly(e.target.value)} aria-label={t("Other amount per week", "其他金额（每周）")} />
               </span>
             </div>
@@ -112,7 +112,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
                     <label htmlFor="q-pay">{t("Amount", "金额")}</label>
                   </dt>
                   <dd>
-                    <span className="prefix">C$</span>
+                    <span className="prefix">{sym()}</span>
                     <input id="q-pay" autoFocus inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} data-testid="q-pay" />
                   </dd>
                 </div>
@@ -156,7 +156,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
                     <label htmlFor="q-rent">{t("Per month", "每月")}</label>
                   </dt>
                   <dd>
-                    <span className="prefix">C$</span>
+                    <span className="prefix">{sym()}</span>
                     <input id="q-rent" autoFocus inputMode="decimal" value={rent.amount} onChange={(e) => setRent({ ...rent, amount: e.target.value })} data-testid="q-rent" />
                   </dd>
                 </div>
@@ -200,7 +200,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
                   <li key={b.key} className="item q-item">
                     <span className="name">{b.name}</span>
                     <span className="money-in">
-                      <span aria-hidden="true">C$</span>
+                      <span aria-hidden="true">{sym()}</span>
                       <input inputMode="decimal" defaultValue={String(b.amount)} onChange={(e) => okNum(e.target.value) && setBill(b.key, { amount: num(e.target.value) })} aria-label={t(`${b.name} amount`, `${b.name}金额`)} />
                     </span>
                     <select value={b.day} onChange={(e) => setBill(b.key, { day: Number(e.target.value) })} aria-label={t(`${b.name} day`, `${b.name}扣款日`)}>

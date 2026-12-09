@@ -4,6 +4,10 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Cashcast",
   description: "Your next 30 days of money as a weather forecast. Runs in your browser; nothing is uploaded.",
+  applicationName: "Cashcast",
+  appleWebApp: { capable: true, title: "Cashcast", statusBarStyle: "default" },
+  icons: { apple: [{ url: "/icons/192", sizes: "192x192", type: "image/png" }] },
+  formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
