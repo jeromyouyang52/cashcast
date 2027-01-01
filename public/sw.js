@@ -1,16 +1,16 @@
 /*
- * Cashcast service worker: keeps the app opening offline.
+ * Cashcast v1.0 service worker: keeps the app opening offline.
  *
- *   • Only this site's own GET requests are touched. /api/* (PayPal sandbox, Copilot) always goes
- *     to the network and is never cached.
- *   • Pages: network first, falling back to the last copy of "/" when offline.
+ *   • Only this site's own GET requests are touched. /api/* (auth, sync, advisor, billing, fx)
+ *     always goes to the network and is never cached.
+ *   • Pages: network first, falling back to the last cached copy when offline.
  *   • /_next/static/* (content-hashed): cache first.
- *   • Icons, manifest and other files: served from cache, refreshed in the background.
+ *   • Icons, manifest and other static files: stale-while-revalidate.
  *
- * User data lives in localStorage, never here. Bump VERSION to drop old caches.
+ * User financial data lives in localStorage (and optionally encrypted cloud sync), never in SW cache.
  */
-const VERSION = "cashcast-v1";
-const SHELL = ["/", "/privacy", "/manifest.webmanifest", "/icon.svg"];
+const VERSION = "cashcast-v2";
+const SHELL = ["/", "/pricing", "/privacy", "/terms", "/refund", "/manifest.webmanifest", "/icon.svg"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -42,7 +42,6 @@ self.addEventListener("fetch", (e) => {
     e.respondWith(
       fetch(req)
         .then((res) => {
-          // Keep a clean copy of the page (never one with ?paypal=…&token=… in it).
           if (res.ok && !url.search) stash(url.pathname, res.clone());
           return res;
         })

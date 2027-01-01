@@ -1,18 +1,21 @@
 /**
  * The assistant's brain. Pure functions over saved State; no React, no browser APIs.
  *
- *   fromTxns      first guess from a bank file
- *   project       the 30-day forecast from today (logged spending and savings included)
- *   allowance     "today you can spend C$X": the most per day until next pay without dipping under the safety line
- *   savingsPlan   on payday: what's left after everything until next pay is covered, and how much to set aside
- *   reminders     bills due soon, price hikes, unfamiliar charges, categories running hot, payday savings
+ *   fromTxns              first guess from a bank file
+ *   effectiveBalance      liquid balance in base currency (sums multi-account FX when present)
+ *   project               the 30-day (or 90-day Pro) forecast from today
+ *   allowance             "today you can spend C$X": the most per day until next pay without dipping under the safety line
+ *   savingsPlan           on payday: what's left after everything until next pay is covered, and how much to set aside
+ *   reminders             bills due soon, price hikes, unfamiliar charges, categories running hot, payday savings
+ *   addSpendEntry         multi-entry categorized daily logging synced with checkins
  */
 import { lastBalance } from "./csv";
 import { addDays, diffDays } from "./dates";
 import { detect } from "./detect";
 import { defaultSafety, dryFrom, forecast, occurrences } from "./forecast";
+import { convert } from "./fx";
 import { insights } from "./insights";
-import type { CheckIn, Flow, Forecast, ForecastInput, Note, State, Txn } from "./types";
+import type { CheckIn, CurrencyCode, Flow, Forecast, ForecastInput, FxRates, Note, Recurring, SpendEntry, State, Txn } from "./types";
 
 export const DEFAULT_SAVE_PCT = 0.5;
 /** How many days of the file's average a check-in history is weighed against. */
@@ -20,8 +23,56 @@ const BASE_WEIGHT = 14;
 const CHECKIN_WINDOW = 28;
 const r2 = (x: number) => Math.round(x * 100) / 100;
 
-export function emptyExtras(): Pick<State, "checkins" | "goals" | "saves" | "savePct" | "notes" | "dismissed"> {
-  return { checkins: [], goals: [], saves: [], savePct: DEFAULT_SAVE_PCT, notes: [], dismissed: [] };
+export function emptyExtras(): Pick<State, "checkins" | "entries" | "goals" | "saves" | "savePct" | "notes" | "dismissed"> {
+  return { checkins: [], entries: [], goals: [], saves: [], savePct: DEFAULT_SAVE_PCT, notes: [], dismissed: [] };
+}
+
+/** Liquid balance in the user's base currency. Uses multi-account FX sum when accounts exist. */
+export function effectiveBalance(s: State): number {
+  if (!s.accounts || s.accounts.length === 0) return s.balance;
+  const base: CurrencyCode = s.currency ?? "CAD";
+  return r2(
+    s.accounts
+      .filter((a) => a.includeInForecast)
+      .reduce((sum, a) => sum + convert(a.balance, a.currency, base, s.fxRates), 0),
+  );
+}
+
+/** Recompute `state.balance` from `state.accounts` (when accounts are configured). */
+export function syncBalanceFromAccounts(s: State): State {
+  if (!s.accounts || s.accounts.length === 0) return s;
+  return { ...s, balance: effectiveBalance(s) };
+}
+
+/** Recurring items converted to base display currency for deterministic forecasting. */
+export function effectiveItems(s: State): Recurring[] {
+  const base: CurrencyCode = s.currency ?? "CAD";
+  return s.items.map((item) => {
+    if (!item.currency || item.currency === base) return item;
+    return { ...item, amount: convert(item.amount, item.currency, base, s.fxRates) };
+  });
+}
+
+/** Convert an entire State's monetary values to a new base currency using FX rates. */
+export function convertStateCurrency(s: State, nextCurrency: CurrencyCode): State {
+  const prev: CurrencyCode = s.currency ?? "CAD";
+  if (prev === nextCurrency) return s;
+  const fx = (x: number) => convert(x, prev, nextCurrency, s.fxRates);
+  const next: State = {
+    ...s,
+    currency: nextCurrency,
+    balance: fx(s.balance),
+    safety: fx(s.safety),
+    daily: fx(s.daily),
+    items: s.items.map((i) => (i.currency ? i : { ...i, amount: fx(i.amount), ...(i.prev !== undefined ? { prev: fx(i.prev) } : {}) })),
+    extras: s.extras.map((e) => ({ ...e, amount: fx(e.amount) })),
+    goals: s.goals.map((g) => ({ ...g, target: fx(g.target) })),
+    saves: s.saves.map((sv) => ({ ...sv, amount: fx(sv.amount) })),
+    checkins: s.checkins.map((c) => ({ ...c, spent: fx(c.spent) })),
+    entries: s.entries?.map((e) => (e.currency ? e : { ...e, amount: fx(e.amount) })),
+    updatedAt: Date.now(),
+  };
+  return next.accounts?.length ? syncBalanceFromAccounts(next) : next;
 }
 
 /** First guess from a file. `balance` is NaN when the bank gave no balance column; the confirm step asks. */
@@ -30,7 +81,7 @@ export function fromTxns(txns: Txn[], today: string, source: State["source"]): S
   const bal = lastBalance(txns);
   const safety = defaultSafety(d.daily);
   return {
-    v: 2,
+    v: 3,
     balance: bal ?? NaN,
     safety,
     daily: d.daily,
@@ -41,14 +92,82 @@ export function fromTxns(txns: Txn[], today: string, source: State["source"]): S
     asOf: today,
     ...emptyExtras(),
     notes: insights(txns, d.items),
+    updatedAt: Date.now(),
   };
 }
 
-/** Logged spending by date (latest entry per date wins). */
-export function actuals(checkins: CheckIn[]): Record<string, number> {
+/**
+ * Logged spending by date (in base currency).
+ * Dates with categorized `entries` sum those entries; legacy dates fall back to `checkins`.
+ */
+export function actuals(
+  checkins: CheckIn[],
+  entries?: SpendEntry[],
+  baseCurrency?: CurrencyCode,
+  fxRates?: FxRates,
+): Record<string, number> {
   const m: Record<string, number> = {};
   for (const c of checkins) m[c.date] = c.spent;
+  if (entries && entries.length > 0) {
+    const base: CurrencyCode = baseCurrency ?? "CAD";
+    const byDate = new Map<string, number>();
+    for (const e of entries) {
+      const val = convert(Math.abs(e.amount), e.currency ?? base, base, fxRates);
+      byDate.set(e.date, r2((byDate.get(e.date) ?? 0) + val));
+    }
+    for (const [d, sum] of byDate) m[d] = sum;
+  }
   return m;
+}
+
+/** Add one categorized expense entry and keep `checkins` synchronized for that date. */
+export function addSpendEntry(s: State, entry: Omit<SpendEntry, "id">): State {
+  const nextEntry: SpendEntry = { ...entry, id: uid(), amount: r2(Math.abs(entry.amount)) };
+  const entries = [...(s.entries ?? []), nextEntry].slice(-600);
+  const base: CurrencyCode = s.currency ?? "CAD";
+  const dayTotal = r2(
+    entries
+      .filter((e) => e.date === entry.date)
+      .reduce((sum, e) => sum + convert(e.amount, e.currency ?? base, base, s.fxRates), 0),
+  );
+  const checkins = [...s.checkins.filter((c) => c.date !== entry.date), { date: entry.date, spent: dayTotal }].slice(-180);
+  return { ...s, v: 3, entries, checkins, updatedAt: Date.now() };
+}
+
+/** Remove one categorized expense entry and keep `checkins` synchronized for that date. */
+export function removeSpendEntry(s: State, id: string): State {
+  const target = (s.entries ?? []).find((e) => e.id === id);
+  if (!target) return s;
+  const entries = (s.entries ?? []).filter((e) => e.id !== id);
+  const remaining = entries.filter((e) => e.date === target.date);
+  const base: CurrencyCode = s.currency ?? "CAD";
+  const checkins = remaining.length
+    ? [
+        ...s.checkins.filter((c) => c.date !== target.date),
+        {
+          date: target.date,
+          spent: r2(remaining.reduce((sum, e) => sum + convert(e.amount, e.currency ?? base, base, s.fxRates), 0)),
+        },
+      ].slice(-180)
+    : s.checkins.filter((c) => c.date !== target.date);
+  return { ...s, v: 3, entries, checkins, updatedAt: Date.now() };
+}
+
+/** Correct current balance (for either a specific account or single-balance mode). */
+export function correctBalance(s: State, actualBalanceNow: number, today: string, accountId?: string): State {
+  const act = actuals(s.checkins, s.entries, s.currency, s.fxRates);
+  const spent = act[today] ?? 0;
+  if (s.accounts && s.accounts.length > 0) {
+    const targetId = accountId ?? s.accounts.find((a) => a.includeInForecast)?.id ?? s.accounts[0].id;
+    const base: CurrencyCode = s.currency ?? "CAD";
+    const accounts = s.accounts.map((a) => {
+      if (a.id !== targetId) return a;
+      const spentInAcc = a.includeInForecast ? convert(spent, base, a.currency, s.fxRates) : 0;
+      return { ...a, balance: r2(actualBalanceNow + spentInAcc), updatedAt: today };
+    });
+    return syncBalanceFromAccounts({ ...s, v: 3, accounts, asOf: today, updatedAt: Date.now() });
+  }
+  return { ...s, balance: r2(actualBalanceNow + spent), asOf: today, updatedAt: Date.now() };
 }
 
 /**
@@ -57,29 +176,38 @@ export function actuals(checkins: CheckIn[]): Record<string, number> {
  */
 export function effectiveDaily(s: State, today: string): number {
   const from = addDays(today, -CHECKIN_WINDOW + 1);
-  const recent = Object.entries(actuals(s.checkins)).filter(([d]) => d >= from && d <= today);
+  const recent = Object.entries(actuals(s.checkins, s.entries, s.currency, s.fxRates)).filter(([d]) => d >= from && d <= today);
   if (!recent.length) return s.daily;
   const sum = recent.reduce((t, [, v]) => t + v, 0);
   return r2((s.daily * BASE_WEIGHT + sum) / (BASE_WEIGHT + recent.length));
 }
 
-function inputs(s: State, today: string, extras = s.extras): Omit<ForecastInput, "today" | "balance"> {
-  return { safety: s.safety, daily: effectiveDaily(s, today), items: s.items, extras, actuals: actuals(s.checkins), saves: s.saves };
+function inputs(s: State, today: string, extras = s.extras, days?: number): Omit<ForecastInput, "today" | "balance"> {
+  return {
+    safety: s.safety,
+    daily: effectiveDaily(s, today),
+    items: effectiveItems(s),
+    extras,
+    actuals: actuals(s.checkins, s.entries, s.currency, s.fxRates),
+    saves: s.saves,
+    ...(days ? { days } : {}),
+  };
 }
 
 /** Balance at the start of `today`, walking forward from the last known balance. */
 export function balanceAt(s: State, today: string): number {
+  const startBal = effectiveBalance(s);
   const lag = Math.max(0, Math.min(365, diffDays(s.asOf, today)));
-  if (!lag) return s.balance;
-  return forecast({ ...inputs(s, today), today: s.asOf, balance: s.balance, days: lag }).days[lag - 1].end;
+  if (!lag) return startBal;
+  return forecast({ ...inputs(s, today), today: s.asOf, balance: startBal, days: lag }).days[lag - 1].end;
 }
 
 /**
- * The 30 days from today. If the balance was entered days ago, the days in between are
- * projected too (with any logged spending), so the forecast stays honest until the user updates it.
+ * The next 30 (or `days`, e.g. 90 for Pro) days from today. If the balance was entered days ago,
+ * the days in between are projected too (with any logged spending), so the forecast stays honest.
  */
-export function project(s: State, today: string, extras = s.extras): Forecast {
-  return forecast({ ...inputs(s, today, extras), today, balance: balanceAt(s, today) });
+export function project(s: State, today: string, extras = s.extras, days?: number): Forecast {
+  return forecast({ ...inputs(s, today, extras, days), today, balance: balanceAt(s, today) });
 }
 
 /** Days in the current dry run, counting today, or 0. */
@@ -89,7 +217,7 @@ export function dryDays(s: State, f: Forecast, today: string): number {
   return diffDays(s.dryFrom, today) + 1;
 }
 
-const incomes = (s: State) => s.items.filter((i) => i.kind === "income" && i.on && !i.cancelled);
+const incomes = (s: State) => effectiveItems(s).filter((i) => i.kind === "income" && i.on && !i.cancelled);
 
 /** First pay date strictly after today, within 60 days. */
 export function nextPayday(s: State, today: string): string | null {
@@ -125,12 +253,12 @@ export function allowance(s: State, today: string): Allowance {
   const pay = nextPayday(s, today);
   const until = pay ?? addDays(today, 30);
   const days = Math.max(1, diffDays(today, until));
-  const act = actuals(s.checkins);
+  const act = actuals(s.checkins, s.entries, s.currency, s.fxRates);
   const spentToday = act[today] ?? null;
   delete act[today]; // today is the day we're budgeting
   const extras = s.extras.filter((x) => x.date >= today);
   const start = balanceAt(s, today);
-  const f = forecast({ today, balance: start, safety: s.safety, daily: 0, items: s.items, extras, actuals: act, saves: s.saves, days });
+  const f = forecast({ today, balance: start, safety: s.safety, daily: 0, items: effectiveItems(s), extras, actuals: act, saves: s.saves, days });
 
   let best = Infinity;
   let at = 0;
@@ -207,7 +335,7 @@ export function reminders(s: State, today: string): Reminder[] {
   const out: Reminder[] = [];
   const plan = savingsPlan(s, today);
   if (plan) out.push({ id: plan.id, kind: "save", plan });
-  const bills = s.items
+  const bills = effectiveItems(s)
     .filter((i) => i.kind !== "income" && i.on && !i.cancelled)
     .flatMap((i) => occurrences(i, today, 4).map((date) => ({ id: `bill:${i.id}:${date}`, kind: "bill" as const, name: i.name, date, amount: Math.abs(i.amount) })))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : b.amount - a.amount));
@@ -236,7 +364,7 @@ export interface Week {
 
 /** The last `n` days of check-ins, for the small history on Today. */
 export function week(s: State, today: string, n = 7): Week {
-  const act = actuals(s.checkins);
+  const act = actuals(s.checkins, s.entries, s.currency, s.fxRates);
   const usual = effectiveDaily(s, today);
   const days = Array.from({ length: n }, (_, k) => {
     const date = addDays(today, k - n + 1);
@@ -262,7 +390,7 @@ export function week(s: State, today: string, n = 7): Week {
   return { days, usual, logged: loggedDays.length, total, vsUsual: r2(total - usual * loggedDays.length), streak, underStreak };
 }
 
-/** 8 random base-36 characters for local ids (goals, savings, extras). */
+/** 8 random base-36 characters for local ids (goals, savings, extras, entries, accounts). */
 export function uid(): string {
   const b = new Uint8Array(8);
   globalThis.crypto.getRandomValues(b);
@@ -274,6 +402,7 @@ export interface Answers {
   balance: number;
   /** Everyday spending per week (food, shopping, getting around). */
   weekly: number;
+  currency?: CurrencyCode;
   pay?: { amount: number; next: string; cadence: "weekly" | "biweekly" | "monthly"; name?: string };
   rent?: { amount: number; day: number; name?: string };
   bills: { key: string; name: string; amount: number; day: number; kind: "bill" | "sub" }[];
@@ -298,7 +427,7 @@ export function fromAnswers(a: Answers, today: string): State {
   if (a.rent) items.push({ id: "rent", name: a.rent.name ?? "Rent", amount: -Math.abs(a.rent.amount), kind: "bill", cadence: "monthly", next: nextOnDay(today, a.rent.day), ...base });
   for (const b of a.bills) items.push({ id: b.key, name: b.name, amount: -Math.abs(b.amount), kind: b.kind, cadence: "monthly", next: nextOnDay(today, b.day), ...base });
   return {
-    v: 2,
+    v: 3,
     balance: a.balance,
     safety: defaultSafety(daily),
     daily,
@@ -308,5 +437,7 @@ export function fromAnswers(a: Answers, today: string): State {
     source: "manual",
     asOf: today,
     ...emptyExtras(),
+    ...(a.currency ? { currency: a.currency } : {}),
+    updatedAt: Date.now(),
   };
 }

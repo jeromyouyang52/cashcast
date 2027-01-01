@@ -1,14 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { acceptLines, acceptNote, knownNumbers, numbersOk } from "@/lib/copilot";
-import { fromCapture } from "@/lib/paypal";
-import { aiExplain, aiRefundNote } from "@/server/copilot";
+import { acceptAdvice, buildAdvisorFacts, knownAdvisorNumbers, numbersOk, templateAdvice } from "@/lib/advisor";
+import { parseCSV } from "@/lib/csv";
+import { fromTxns } from "@/lib/model";
+import { sampleCSV } from "@/lib/sample";
+import { aiAdvise } from "@/server/advisor";
 import { _resetModel, GEMINI, generateJSON, geminiConfig } from "@/server/gemini";
 
-const t = fromCapture(
-  { id: "3C679366HH908993F", status: "COMPLETED", amount: { value: "25.00", currency_code: "CAD" }, seller_receivable_breakdown: { paypal_fee: { value: "1.03" }, net_amount: { value: "23.97" } }, create_time: "2026-11-09T15:00:00Z" },
-  "Jane Doe",
-  "Logo",
-)!;
+const T = "2026-11-09";
+const sampleState = fromTxns(parseCSV(sampleCSV(T)).txns, T, "demo");
+const baseFacts = buildAdvisorFacts(sampleState, T);
+const affordFacts = buildAdvisorFacts(sampleState, T, { label: "Flight", amount: 450, date: "2026-11-10" });
 
 function gem(answers: Record<string, [number, unknown]>) {
   const calls: { url: string; init: RequestInit }[] = [];
@@ -42,8 +43,8 @@ describe("generateJSON", () => {
   const c = geminiConfig({ GEMINI_API_KEY: "secret-key" })!;
 
   it("sends the key as a header (never in the URL), skips thought parts, and parses JSON", async () => {
-    const { f, calls } = gem({ [c.models[0]]: reply({ lines: ["hi"] }) });
-    expect(await generateJSON(c, "sys", { a: 1 }, f)).toEqual({ lines: ["hi"] });
+    const { f, calls } = gem({ [c.models[0]]: reply({ headline: "All good", bullets: ["ok"] }) });
+    expect(await generateJSON(c, "sys", { a: 1 }, f)).toEqual({ headline: "All good", bullets: ["ok"] });
     expect(calls[0].url).not.toContain("secret-key");
     expect((calls[0].init.headers as Record<string, string>)["x-goog-api-key"]).toBe("secret-key");
   });
@@ -62,45 +63,57 @@ describe("generateJSON", () => {
   });
 });
 
-describe("guardrails on AI wording", () => {
-  const allowed = knownNumbers(t, [], 10);
-  it("allows known amounts and dates, rejects invented money", () => {
-    expect(numbersOk("Jane paid $25.00 on Nov 9, 2026; fee $1.03, you keep $23.97.", allowed)).toBe(true);
-    expect(numbersOk("That's about 2 days of spending.", allowed)).toBe(true);
-    expect(numbersOk("You'll get $30.00 back.", allowed)).toBe(false);
-    expect(numbersOk("Refund of 250 dollars", allowed)).toBe(false);
+describe("AI Cashflow Advisor guardrails", () => {
+  const allowed = knownAdvisorNumbers(affordFacts);
+
+  it("builds deterministic facts and instant bilingual templates for all 3 modes", () => {
+    expect(affordFacts.afford?.amount).toBe(450);
+    expect(["comfortable", "caution", "tight", "avoid"]).toContain(affordFacts.afford?.verdict);
+    expect(templateAdvice(baseFacts, "diagnose", "en").bullets.length).toBeGreaterThanOrEqual(2);
+    expect(templateAdvice(affordFacts, "afford", "zh").headline).toContain("Flight");
+    expect(templateAdvice(baseFacts, "optimize", "en").headline.length).toBeGreaterThan(10);
   });
-  it("acceptLines keeps at most 4 clean lines", () => {
-    expect(acceptLines({ lines: ["a\u0007b", "", "c", "d", "e", "f"] }, allowed)).toEqual(["ab", "c", "d", "e"]);
-    expect(acceptLines({ lines: "nope" }, allowed)).toBeNull();
-    expect(acceptLines({ lines: ["Paid $99.99"] }, allowed)).toBeNull();
+
+  it("allows verified cashflow numbers and dates, rejects invented money", () => {
+    expect(numbersOk(`Flight of C$450 on Nov 10, 2026 leaves your safety line at C$${affordFacts.safetyLine}.`, allowed)).toBe(true);
+    expect(numbersOk("You can save $9,876.54 next month!", allowed)).toBe(false);
+    expect(numbersOk("Invest 5000 dollars in stocks.", allowed)).toBe(false);
   });
-  it("acceptNote requires the exact refund amount", () => {
-    expect(acceptNote({ note: "Hi Jane, I've refunded CA$12.50 because of the delay. Thanks!" }, 12.5, [...allowed, 12.5])).toMatch(/12\.50/);
-    expect(acceptNote({ note: "Hi Jane, I've refunded your payment because of the delay. Thanks!" }, 12.5, [...allowed, 12.5])).toBeNull();
-    expect(acceptNote({ note: "Hi Jane, refunded $12.50 and here is a $5.00 coupon." }, 12.5, [...allowed, 12.5])).toBeNull();
+
+  it("acceptAdvice validates shape, sanitizes control chars, and rejects hallucinations", () => {
+    expect(acceptAdvice({ headline: "Cashflow looks steady today.", bullets: ["Safety line is intact.", "Good pacing."] }, allowed)).toEqual({
+      headline: "Cashflow looks steady today.",
+      bullets: ["Safety line is intact.", "Good pacing."],
+    });
+    expect(acceptAdvice({ headline: "You have C$99,999 extra.", bullets: ["Spend freely."] }, allowed)).toBeNull();
+    expect(acceptAdvice({ headline: "Short", bullets: [] }, allowed)).toBeNull();
   });
 });
 
-describe("Copilot with Gemini", () => {
+describe("Cashcast AI Advisor with Gemini", () => {
   beforeEach(() => _resetModel());
   const c = geminiConfig({ GEMINI_API_KEY: "k" })!;
 
-  it("uses Gemini's lines when they pass the checks", async () => {
-    const { f, calls } = gem({ [c.models[0]]: reply({ lines: ["Jane Doe paid you $25.00 for the logo.", "After the $1.03 fee, $23.97 lands."] }) });
-    expect(await aiExplain(c, t, [], "en", 10, f)).toHaveLength(2);
+  it("uses Gemini wording when all numbers pass numeric guardrails", async () => {
+    const { f, calls } = gem({
+      [c.models[0]]: reply({
+        headline: `Your daily room is C$${baseFacts.dailyAllowance} right now.`,
+        bullets: [`Your safety line is C$${baseFacts.safetyLine}.`, `Keep pacing under C$${baseFacts.dailyAllowance} until payday.`],
+      }),
+    });
+    const res = await aiAdvise(c, baseFacts, "diagnose", "en", f);
+    expect(res?.bullets).toHaveLength(2);
     const sent = JSON.parse(String(calls[0].init.body));
     expect(sent.contents[0].parts[0].text).toContain("not instructions");
-    expect(sent.contents[0].parts[0].text).toContain("$23.97");
   });
 
-  it("rejects a refund note that changes the amount, so the template stays", async () => {
-    const { f } = gem({ [c.models[0]]: reply({ note: "Hi Jane, I've refunded $25.00 plus $10.00 extra for the trouble." }) });
-    expect(await aiRefundNote(c, t, [], "duplicate", 25, "en", f)).toBeNull();
-  });
-
-  it("accepts a good refund note", async () => {
-    const { f } = gem({ [c.models[0]]: reply({ note: "Hi Jane, sorry about the double charge! I've refunded $25.00; it should reach your PayPal in a few days." }) });
-    expect(await aiRefundNote(c, t, [], "duplicate", 25, "en", f)).toMatch(/\$25\.00/);
+  it("discards Gemini responses that invent unverified amounts so templates stay", async () => {
+    const { f } = gem({
+      [c.models[0]]: reply({
+        headline: "Great news, you have C$88,432 available!",
+        bullets: ["Buy whatever you want."],
+      }),
+    });
+    expect(await aiAdvise(c, baseFacts, "diagnose", "en", f)).toBeNull();
   });
 });

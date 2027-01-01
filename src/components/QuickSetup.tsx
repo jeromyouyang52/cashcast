@@ -1,19 +1,18 @@
 "use client";
 
 /**
- * Four questions instead of a bank file: balance (+ a rough week of spending), pay, rent,
- * and which regular bills you have. Enough for today's number; daily check-ins refine it.
+ * Four questions instead of a bank file: balance (+ currency + a rough week of spending),
+ * pay, rent, and which regular bills you have. Enough for today's number; daily check-ins refine it.
  */
 import { useState } from "react";
 import { addDays } from "@/lib/dates";
 import { fromAnswers, type Answers } from "@/lib/model";
-import type { State } from "@/lib/types";
-import { cash, parseAmount, sym, tr, type Lang } from "@/lib/ui";
+import type { CurrencyCode, State } from "@/lib/types";
+import { cashIn, CURRENCY_LIST, isCurrency, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 
 type Cad = "weekly" | "biweekly" | "monthly";
 type Bill = Answers["bills"][number];
 
-/** Common regular costs. Amounts are starting points; every one is editable. */
 const PRESETS: { key: string; en: string; zh: string; amount: number; kind: "bill" | "sub" }[] = [
   { key: "phone", en: "Phone", zh: "手机费", amount: 45, kind: "bill" },
   { key: "internet", en: "Internet", zh: "网费", amount: 60, kind: "bill" },
@@ -33,6 +32,7 @@ const okNum = (v: string) => v.trim() !== "" && Number.isFinite(num(v)) && num(v
 export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; today: string; onDone: (s: State) => void; onCancel: () => void }) {
   const t = tr(lang);
   const [step, setStep] = useState(0);
+  const [currency, setCurrency] = useState<CurrencyCode>(lang === "zh" ? "CNY" : "CAD");
   const [balance, setBalance] = useState("");
   const [weekly, setWeekly] = useState("250");
   const [pay, setPay] = useState<{ amount: string; next: string; cadence: Cad } | null>({ amount: "", next: addDays(today, 7), cadence: "biweekly" });
@@ -47,6 +47,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
     const a: Answers = {
       balance: num(balance),
       weekly: num(weekly),
+      currency,
       ...(pay && okNum(pay.amount) && num(pay.amount) > 0 ? { pay: { amount: num(pay.amount), next: pay.next, cadence: pay.cadence, name: t("Pay", "工资") } } : {}),
       ...(rent && okNum(rent.amount) && num(rent.amount) > 0 ? { rent: { amount: num(rent.amount), day: rent.day, name: t("Rent", "房租") } } : {}),
       bills: Object.values(bills).filter((b) => b.amount > 0),
@@ -65,6 +66,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
   const setBill = (key: string, patch: Partial<Bill>) => setBills((b) => ({ ...b, [key]: { ...b[key], ...patch } }));
 
   const days = Array.from({ length: 31 }, (_, i) => i + 1);
+  const s = sym(currency);
 
   return (
     <section className="setup" aria-labelledby="q-h">
@@ -83,19 +85,34 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
         {step === 0 && (
           <>
             <h1 id="q-h">{t("How much is in your account now?", "账户里现在有多少？")}</h1>
+            <div className="setup-cur">
+              <label htmlFor="q-cur" className="quiet">{t("Currency", "货币")}</label>
+              <select
+                id="q-cur"
+                value={currency}
+                onChange={(e) => isCurrency(e.target.value) && setCurrency(e.target.value)}
+                data-testid="q-currency"
+              >
+                {CURRENCY_LIST.map((c) => (
+                  <option key={c.code} value={c.code}>
+                    {c.sym} · {lang === "zh" ? c.zh : c.en}
+                  </option>
+                ))}
+              </select>
+            </div>
             <label className="log-field">
-              <span aria-hidden="true">{sym()}</span>
+              <span aria-hidden="true">{s}</span>
               <input autoFocus inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} aria-label={t("Balance now", "现在余额")} data-testid="q-balance" />
             </label>
             <h2>{t("A normal week of everyday spending", "平时一周的日常花销")}</h2>
             <div className="chips">
               {["150", "250", "400"].map((w) => (
                 <button type="button" key={w} className={`chip ${weekly === w ? "on" : ""}`} aria-pressed={weekly === w} onClick={() => setWeekly(w)}>
-                  {cash(Number(w))}
+                  {cashIn(Number(w), currency)}
                 </button>
               ))}
               <span className="chip custom">
-                <span aria-hidden="true">{sym()}</span>
+                <span aria-hidden="true">{s}</span>
                 <input inputMode="decimal" value={["150", "250", "400"].includes(weekly) ? "" : weekly} placeholder="…" onChange={(e) => setWeekly(e.target.value)} aria-label={t("Other amount per week", "其他金额（每周）")} />
               </span>
             </div>
@@ -112,7 +129,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
                     <label htmlFor="q-pay">{t("Amount", "金额")}</label>
                   </dt>
                   <dd>
-                    <span className="prefix">{sym()}</span>
+                    <span className="prefix">{s}</span>
                     <input id="q-pay" autoFocus inputMode="decimal" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} data-testid="q-pay" />
                   </dd>
                 </div>
@@ -156,7 +173,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
                     <label htmlFor="q-rent">{t("Per month", "每月")}</label>
                   </dt>
                   <dd>
-                    <span className="prefix">{sym()}</span>
+                    <span className="prefix">{s}</span>
                     <input id="q-rent" autoFocus inputMode="decimal" value={rent.amount} onChange={(e) => setRent({ ...rent, amount: e.target.value })} data-testid="q-rent" />
                   </dd>
                 </div>
@@ -200,7 +217,7 @@ export function QuickSetup({ lang, today, onDone, onCancel }: { lang: Lang; toda
                   <li key={b.key} className="item q-item">
                     <span className="name">{b.name}</span>
                     <span className="money-in">
-                      <span aria-hidden="true">{sym()}</span>
+                      <span aria-hidden="true">{s}</span>
                       <input inputMode="decimal" defaultValue={String(b.amount)} onChange={(e) => okNum(e.target.value) && setBill(b.key, { amount: num(e.target.value) })} aria-label={t(`${b.name} amount`, `${b.name}金额`)} />
                     </span>
                     <select value={b.day} onChange={(e) => setBill(b.key, { day: Number(e.target.value) })} aria-label={t(`${b.name} day`, `${b.name}扣款日`)}>
