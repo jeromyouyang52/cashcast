@@ -119,7 +119,7 @@ describe("voice", () => {
 describe("migration", () => {
   test("a version-1 file upgrades with empty assistant data", () => {
     const v1 = { v: 1, balance: 500, safety: 100, daily: 10, items: [], extras: [], dryFrom: null, source: "csv", asOf: T };
-    expect(validate(v1)).toMatchObject({ v: 2, balance: 500, checkins: [], goals: [], saves: [], savePct: 0.5, notes: [], dismissed: [] });
+    expect(validate(v1)).toMatchObject({ v: 3, balance: 500, checkins: [], entries: [], goals: [], saves: [], savePct: 0.5, notes: [], dismissed: [] });
   });
   test("bad entries are dropped, not trusted", () => {
     const s = validate({ ...base(), checkins: [{ date: "x", spent: 1 }, { date: T, spent: -5 }, { date: T, spent: 12 }] })!;

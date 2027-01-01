@@ -1,19 +1,19 @@
 "use client";
 
 /**
- * The daily brief, top to bottom: one sentence, today's number, a 3-second
- * check-in, at most two reminders, and the last 7 days. Everything else lives one tab away.
+ * The daily brief, top to bottom: one sentence, today's number, a 3-second categorized
+ * check-in (supporting multiple entries per day), at most two reminders, and the last 7 days.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { allowance, effectiveDaily, project, reminders, savingsPlan, uid, week, type Reminder } from "@/lib/model";
+import { addSpendEntry, allowance, correctBalance, effectiveDaily, project, reminders, removeSpendEntry, savingsPlan, uid, week, type Reminder } from "@/lib/model";
 import { WeekCard } from "./WeekCard";
-import type { State } from "@/lib/types";
-import { cash, parseAmount, sym, tr, type Lang } from "@/lib/ui";
+import type { SpendCategory, State } from "@/lib/types";
+import { cash, cashIn, parseAmount, SPEND_CATEGORIES, sym, tr, type Lang } from "@/lib/ui";
 import { brief, card, logged, when } from "@/lib/voice";
 import { CountUp } from "./CountUp";
 import { Sky } from "./Sky";
 
-type Go = (view: "forecast" | "goals" | "subs") => void;
+type Go = (view: "forecast" | "goals" | "subs" | "insights" | "accounts") => void;
 
 export function Today({ state, today, lang, onChange, go }: { state: State; today: string; lang: Lang; onChange: (s: State) => void; go: Go }) {
   const t = tr(lang);
@@ -23,13 +23,14 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
   const daily = effectiveDaily(state, today);
   const cards = useMemo(() => reminders(state, today).slice(0, 2), [state, today]);
   const wk = useMemo(() => week(state, today), [state, today]);
+  const todayEntries = useMemo(() => (state.entries ?? []).filter((e) => e.date === today), [state.entries, today]);
   const [sheet, setSheet] = useState<"log" | "why" | null>(null);
 
-  const dismiss = (id: string) => onChange({ ...state, dismissed: [...state.dismissed, id] });
+  const dismiss = (id: string) => onChange({ ...state, dismissed: [...state.dismissed, id], updatedAt: Date.now() });
   const saveNow = (r: Extract<Reminder, { kind: "save" }>) => {
     const goal = state.goals[0];
     if (!goal) return go("goals");
-    onChange({ ...state, saves: [...state.saves, { id: uid(), date: today, amount: r.plan.suggest, goalId: goal.id }] });
+    onChange({ ...state, saves: [...state.saves, { id: uid(), date: today, amount: r.plan.suggest, goalId: goal.id }], updatedAt: Date.now() });
   };
 
   return (
@@ -47,10 +48,37 @@ export function Today({ state, today, lang, onChange, go }: { state: State; toda
           </span>
           {logged(a, t) && <span className="hero-w">{logged(a, t)}</span>}
         </button>
-        <button className="btn primary log-btn" onClick={() => setSheet("log")} data-testid="log">
-          {a.spentToday === null ? t("Log today's spending", "记一下今天花了多少") : t("Change today's amount", "改一下今天的金额")}
-        </button>
+        <div className="hero-actions">
+          <button className="btn primary log-btn" onClick={() => setSheet("log")} data-testid="log">
+            {a.spentToday === null ? t("Log today's spending", "记一下今天花了多少") : t("Add / edit today's log", "再记一笔 / 修改今日")}
+          </button>
+          <button className="btn small ghost-btn" onClick={() => go("insights")} data-testid="today-ask-ai">
+            {t("AI Advisor →", "问 AI 顾问 →")}
+          </button>
+        </div>
       </section>
+
+      {todayEntries.length > 0 && (
+        <section className="today-entries" aria-label={t("Today's items", "今日明细")} data-testid="today-entries">
+          <ul className="tried">
+            {todayEntries.map((e) => {
+              const cat = SPEND_CATEGORIES.find((x) => x.key === e.category);
+              return (
+                <li key={e.id}>
+                  <span>
+                    <i className="cat-dot" style={{ background: cat?.color ?? "#9a9aa0" }} />
+                    {cat ? t(cat.en, cat.zh) : e.category}
+                    {e.note ? ` · ${e.note}` : ""} <strong className="num">{cashIn(e.amount, e.currency ?? state.currency, true)}</strong>
+                  </span>
+                  <button className="x" onClick={() => onChange(removeSpendEntry(state, e.id))} aria-label={t("Remove", "删除")}>
+                    ×
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {cards.length > 0 && (
         <ul className="cards" aria-label={t("Reminders", "提醒")}>
@@ -164,26 +192,46 @@ const num = parseAmount;
 
 function LogSheet({ state, today, lang, daily, onClose, onChange }: { state: State; today: string; lang: Lang; daily: number; onClose: () => void; onChange: (s: State) => void }) {
   const t = tr(lang);
-  const existing = state.checkins.filter((c) => c.date === today).pop();
   const [mode, setMode] = useState<"spent" | "balance">("spent");
-  const [v, setV] = useState(existing ? String(existing.spent) : "");
+  const [v, setV] = useState("");
+  const [category, setCategory] = useState<SpendCategory>("dining");
+  const [note, setNote] = useState("");
+  const [accountId, setAccountId] = useState<string>(state.accounts?.[0]?.id ?? "");
+
   const n = num(v);
   const ok = v.trim() !== "" && Number.isFinite(n) && (mode === "balance" || n >= 0);
   const quick = [0, Math.round(daily / 5) * 5, Math.round((daily * 2) / 5) * 5].filter((x, i, all) => all.indexOf(x) === i);
+  const selectedAcc = state.accounts?.find((a) => a.id === accountId);
 
   const submit = (val = n) => {
     if (mode === "spent") {
-      onChange({ ...state, checkins: [...state.checkins.filter((c) => c.date !== today), { date: today, spent: Math.abs(val) }].slice(-120) });
+      if (val === 0 && (state.entries ?? []).filter((e) => e.date === today).length === 0) {
+        onChange({
+          ...state,
+          v: 3,
+          checkins: [...state.checkins.filter((c) => c.date !== today), { date: today, spent: 0 }].slice(-180),
+          updatedAt: Date.now(),
+        });
+      } else {
+        onChange(
+          addSpendEntry(state, {
+            date: today,
+            amount: Math.abs(val),
+            category,
+            ...(note.trim() ? { note: note.trim().slice(0, 60) } : {}),
+            ...(selectedAcc ? { accountId: selectedAcc.id, currency: selectedAcc.currency } : {}),
+            source: "manual",
+          }),
+        );
+      }
     } else {
-      // "Right now my account has X": today's logged spending is already out of it.
-      const spent = state.checkins.find((c) => c.date === today)?.spent ?? 0;
-      onChange({ ...state, balance: val + spent, asOf: today });
+      onChange(correctBalance(state, val, today, selectedAcc?.id));
     }
     onClose();
   };
 
   return (
-    <Sheet title={mode === "spent" ? t("About how much today?", "今天大概花了多少？") : t("What's in your account now?", "账户里现在有多少？")} lang={lang} onClose={onClose}>
+    <Sheet title={mode === "spent" ? t("Log an expense today", "记一笔今天的花销") : t("What's in your account now?", "账户里现在有多少？")} lang={lang} onClose={onClose}>
       <form
         className="log"
         onSubmit={(e) => {
@@ -192,25 +240,68 @@ function LogSheet({ state, today, lang, daily, onClose, onChange }: { state: Sta
         }}
       >
         <label className="log-field">
-          <span aria-hidden="true">{sym()}</span>
+          <span aria-hidden="true">{sym(selectedAcc?.currency)}</span>
           <input
             autoFocus
             inputMode="decimal"
             value={v}
             onChange={(e) => setV(e.target.value)}
+            placeholder="0"
             aria-label={mode === "spent" ? t("Spent today", "今天花了") : t("Balance now", "现在余额")}
             data-testid="log-input"
           />
         </label>
+
         {mode === "spent" && (
-          <div className="chips">
-            {quick.map((q) => (
-              <button type="button" key={q} className="chip" onClick={() => submit(q)}>
-                {cash(q)}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className="chips">
+              {quick.map((q) => (
+                <button type="button" key={q} className="chip" onClick={() => submit(q)}>
+                  {cash(q)}
+                </button>
+              ))}
+            </div>
+            <div className="cat-picker" role="radiogroup" aria-label={t("Category", "分类")}>
+              {SPEND_CATEGORIES.map((c) => (
+                <button
+                  type="button"
+                  key={c.key}
+                  role="radio"
+                  aria-checked={category === c.key}
+                  className={`chip cat-chip ${category === c.key ? "on" : ""}`}
+                  onClick={() => setCategory(c.key)}
+                  data-testid={`cat-${c.key}`}
+                >
+                  <i className="cat-dot" style={{ background: c.color }} />
+                  {t(c.en, c.zh)}
+                </button>
+              ))}
+            </div>
+            <input
+              className="pp-desc"
+              value={note}
+              maxLength={60}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder={t("Note (optional, e.g. Coffee, Metro)", "备注（可选，如：咖啡、打车）")}
+              aria-label={t("Note", "备注")}
+              data-testid="log-note"
+            />
+          </>
         )}
+
+        {state.accounts && state.accounts.length > 1 && (
+          <label className="log-acc">
+            <span className="quiet">{t("Account", "账户")}</span>
+            <select value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              {state.accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.name} ({acc.currency})
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
         <div className="bar">
           <button type="button" className="link" onClick={() => { setMode(mode === "spent" ? "balance" : "spent"); setV(""); }}>
             {mode === "spent" ? t("Correct my balance instead", "改成更正余额") : t("Log spending instead", "改成记花销")}

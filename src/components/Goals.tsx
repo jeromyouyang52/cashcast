@@ -1,20 +1,33 @@
 "use client";
 
 /**
- * Up to three savings goals. "I set aside X" records it locally, fills the bar, and lowers the
- * forecast from today, because that money left the everyday account. No money moves here.
+ * Savings goals (up to 3 Free, 20 Pro). "I set aside X" records it locally, fills the bar,
+ * and lowers the forecast from today because that money left the everyday account.
  */
 import { useState } from "react";
 import { diffDays } from "@/lib/dates";
 import { savedFor, uid } from "@/lib/model";
+import { limitsFor, type PlanTier } from "@/lib/plans";
 import type { State } from "@/lib/types";
 import { cash, dateLong, parseAmount, sym, tr, type Lang } from "@/lib/ui";
 
-const MAX = 3;
 const num = parseAmount;
 
-export function Goals({ state, today, lang, onChange }: { state: State; today: string; lang: Lang; onChange: (s: State) => void }) {
+export function Goals({
+  state,
+  today,
+  lang,
+  plan = "free",
+  onChange,
+}: {
+  state: State;
+  today: string;
+  lang: Lang;
+  plan?: PlanTier;
+  onChange: (s: State) => void;
+}) {
   const t = tr(lang);
+  const maxGoals = limitsFor(plan).maxGoals;
   const [adding, setAdding] = useState(state.goals.length === 0);
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");
@@ -25,7 +38,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
   const create = () => {
     const tg = num(target);
     if (!name.trim() || !Number.isFinite(tg) || tg <= 0) return;
-    onChange({ ...state, goals: [...state.goals, { id: uid(), name: name.trim(), target: tg, ...(by ? { by } : {}) }] });
+    onChange({ ...state, goals: [...state.goals, { id: uid(), name: name.trim(), target: tg, ...(by ? { by } : {}) }], updatedAt: Date.now() });
     setName("");
     setTarget("");
     setBy("");
@@ -35,7 +48,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
   const put = (goalId: string) => {
     const a = num(amount[goalId] ?? "");
     if (!Number.isFinite(a) || a <= 0) return;
-    onChange({ ...state, saves: [...state.saves, { id: uid(), date: today, amount: a, goalId }] });
+    onChange({ ...state, saves: [...state.saves, { id: uid(), date: today, amount: a, goalId }], updatedAt: Date.now() });
     setAmount({ ...amount, [goalId]: "" });
   };
 
@@ -86,7 +99,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
                       <span>
                         {dateLong(x.date, lang)} · <span className="num">{cash(x.amount, true)}</span>
                       </span>
-                      <button className="x" onClick={() => onChange({ ...state, saves: state.saves.filter((y) => y.id !== x.id) })} aria-label={t("Remove", "删除")}>
+                      <button className="x" onClick={() => onChange({ ...state, saves: state.saves.filter((y) => y.id !== x.id), updatedAt: Date.now() })} aria-label={t("Remove", "删除")}>
                         ×
                       </button>
                     </li>
@@ -98,7 +111,7 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
                   <button className="link" onClick={() => setSure(null)}>
                     {t("Keep", "保留")}
                   </button>
-                  <button className="link danger" onClick={() => onChange({ ...state, goals: state.goals.filter((x) => x.id !== g.id), saves: state.saves.filter((x) => x.goalId !== g.id) })}>
+                  <button className="link danger" onClick={() => onChange({ ...state, goals: state.goals.filter((x) => x.id !== g.id), saves: state.saves.filter((x) => x.goalId !== g.id), updatedAt: Date.now() })}>
                     {t("Delete goal", "删除目标")}
                   </button>
                 </span>
@@ -146,12 +159,17 @@ export function Goals({ state, today, lang, onChange }: { state: State; today: s
             </button>
           </div>
         </form>
+      ) : state.goals.length < maxGoals ? (
+        <button className="link add" onClick={() => setAdding(true)}>
+          + {t("New goal", "新目标")}
+        </button>
       ) : (
-        state.goals.length < MAX && (
-          <button className="link add" onClick={() => setAdding(true)}>
-            + {t("New goal", "新目标")}
-          </button>
-        )
+        <p className="quiet">
+          {t("Free plan supports up to 3 goals. ", "免费版最多 3 个存钱目标。")}
+          <a href="/pricing" className="link">
+            {t("Upgrade to Pro for up to 20 →", "升级 Pro 解锁 20 个目标 →")}
+          </a>
+        </p>
       )}
       <p className="quiet">{t("Progress is a note on this device. Nothing is moved for you.", "进度只是本机记录，不会替你转任何钱。")}</p>
     </section>

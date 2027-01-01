@@ -7,21 +7,32 @@
 import { addDays, diffDays } from "./dates";
 import { merchantKey, prettyName } from "./detect";
 import { PER_YEAR } from "./ui";
-import type { Note, Recurring, Txn } from "./types";
+import type { Note, Recurring, SpendCategory, Txn } from "./types";
 
-export type Category = "takeout" | "dining" | "transport" | "shopping" | "fun" | "groceries" | "other";
+export type Category = "takeout" | "dining" | "groceries" | "transport" | "shopping" | "fun" | "other";
 
 const CATS: [Category, RegExp][] = [
-  ["takeout", /DELIVERY|UBER ?EATS|DOORDASH|SKIP ?THE ?DISHES|FANTUAN|饭团|外卖|美团|饿了么/i],
-  ["groceries", /GROCER|FRESHMART|LOBLAW|NO ?FRILLS|METRO|SOBEYS|FOOD ?BASICS|T&T|WALMART|COSTCO|超市|盒马|永辉|物美|朴朴|叮咚|多多买菜|菜市场|生鲜|便利店|全家|罗森|7-?ELEVEN/i],
-  ["dining", /CAFE|COFFEE|TIM HORTONS|STARBUCKS|RESTAURANT|NOODLE|SUSHI|PIZZA|BAR |GRILL|KITCHEN|餐|星巴克|瑞幸|喜茶|奈雪|蜜雪|霸王茶姬|麦当劳|肯德基|海底捞|火锅|面馆|奶茶|咖啡/i],
-  ["transport", /TRANSIT|PRESTO|UBER(?! ?EATS)|LYFT|GAS|SHELL|ESSO|PETRO|PARKING|TTC|STM|COMPASS|交通|地铁|滴滴|高德打车|曹操|12306|铁路|航空|公交|哈啰|青桔|加油|中国石化|中国石油|停车/i],
-  ["fun", /CINEMA|CINEPLEX|TICKET|STEAM|GAME|CONCERT|BOOK|游戏|电影|猫眼|淘票票|大麦|腾讯视频|爱奇艺|优酷|哔哩哔哩|网易云/i],
-  ["shopping", /AMAZON|BEST ?BUY|ELECTRONIC|TECHHUB|SHOP|STORE|MALL|ZARA|UNIQLO|H&M|SHEIN|TEMU|购物|淘宝|天猫|京东|拼多多|唯品会|抖音商城|得物|闲鱼/i],
+  ["takeout", /DELIVERY|UBER ?EATS|DOORDASH|SKIP ?THE ?DISHES|GRUBHUB|INSTACART|FANTUAN|饭团|外卖|美团|饿了么/i],
+  ["groceries", /GROCER|FRESHMART|LOBLAW|NO ?FRILLS|METRO|SOBEYS|FOOD ?BASICS|T&T|WALMART|COSTCO|WHOLE FOODS|TRADER JOE|SAFEWAY|KROGER|ALDI|超市|盒马|永辉|物美|朴朴|叮咚|多多买菜|菜市场|生鲜|便利店|全家|罗森|7-?ELEVEN/i],
+  ["dining", /CAFE|COFFEE|TIM HORTONS|STARBUCKS|RESTAURANT|NOODLE|SUSHI|PIZZA|BAR |GRILL|KITCHEN|CHIPOTLE|PANERA|MCDONALD|餐|星巴克|瑞幸|喜茶|奈雪|蜜雪|霸王茶姬|麦当劳|肯德基|海底捞|火锅|面馆|奶茶|咖啡/i],
+  ["transport", /TRANSIT|PRESTO|UBER(?! ?EATS)|LYFT|GAS|SHELL|ESSO|PETRO|CHEVRON|EXXON|PARKING|TTC|STM|COMPASS|MTA|BART|交通|地铁|滴滴|高德打车|曹操|12306|铁路|航空|公交|哈啰|青桔|加油|中国石化|中国石油|停车/i],
+  ["fun", /CINEMA|CINEPLEX|AMC|TICKET|STEAM|GAME|CONCERT|BOOK|NETFLIX|SPOTIFY|游戏|电影|猫眼|淘票票|大麦|腾讯视频|爱奇艺|优酷|哔哩哔哩|网易云/i],
+  ["shopping", /AMAZON|BEST ?BUY|ELECTRONIC|TECHHUB|SHOP|STORE|MALL|TARGET|ZARA|UNIQLO|H&M|SHEIN|TEMU|APPLE STORE|IKEA|购物|淘宝|天猫|京东|拼多多|唯品会|抖音商城|得物|闲鱼/i],
+];
+
+const SPEND_EXTRA: [SpendCategory, RegExp][] = [
+  ["health", /PHARM|SHOPPERS|REXALL|CVS|WALGREEN|DENTAL|CLINIC|HOSPITAL|DOCTOR|MED|OPTIC|GYM|FITNESS|药房|医院|诊所|体检|医保|牙科/i],
+  ["bills", /HYDRO|ENBRIDGE|ROGERS|BELL|TELUS|FIDO|VERIZON|AT&T|T-MOBILE|COMCAST|INTERNET|RENT|MORTGAGE|INSUR|电费|水费|燃气|物业|宽带|话费|房租/i],
 ];
 
 export function categoryOf(desc: string): Category {
   return CATS.find(([, re]) => re.test(desc))?.[0] ?? "other";
+}
+
+export function spendCategoryOf(desc: string): SpendCategory {
+  const extra = SPEND_EXTRA.find(([, re]) => re.test(desc))?.[0];
+  if (extra) return extra;
+  return categoryOf(desc);
 }
 
 const median = (xs: number[]) => {

@@ -1,5 +1,5 @@
 /** Language and formatting. Two languages, one helper: t("English", "中文"). */
-import type { Cadence, ISODate, Kind, Weather } from "./types";
+import type { AccountType, Cadence, CurrencyCode, ISODate, Kind, SpendCategory, Weather } from "./types";
 
 export type Lang = "en" | "zh";
 export const tr = (lang: Lang) => (en: string, zh: string) => (lang === "zh" ? zh : en);
@@ -24,10 +24,6 @@ export function saveLang(l: Lang) {
   }
 }
 
-/**
- * Display currency. Cashcast never converts anything: this only changes the symbol in front of
- * the user's own numbers. One per device, kept in State so backups carry it.
- */
 export const CURRENCY_LIST = [
   { code: "CAD", sym: "C$", en: "Canadian dollar", zh: "加元", cents: true },
   { code: "USD", sym: "US$", en: "US dollar", zh: "美元", cents: true },
@@ -40,25 +36,33 @@ export const CURRENCY_LIST = [
   { code: "SGD", sym: "S$", en: "Singapore dollar", zh: "新加坡元", cents: true },
   { code: "JPY", sym: "JP¥", en: "Japanese yen", zh: "日元", cents: false },
 ] as const;
-export type CurrencyCode = (typeof CURRENCY_LIST)[number]["code"];
+
+export type { CurrencyCode };
 export const DEFAULT_CURRENCY: CurrencyCode = "CAD";
 export const isCurrency = (v: unknown): v is CurrencyCode => CURRENCY_LIST.some((c) => c.code === v);
+export const currencyMeta = (code: string | undefined) => CURRENCY_LIST.find((c) => c.code === code) ?? CURRENCY_LIST[0];
 
 let current: (typeof CURRENCY_LIST)[number] = CURRENCY_LIST[0];
 
 /** Called by the app shell before it renders, from the saved State. */
 export function setCurrency(code: string | undefined): void {
-  current = CURRENCY_LIST.find((c) => c.code === code) ?? CURRENCY_LIST[0];
+  current = currencyMeta(code);
 }
 
 /** The symbol for input prefixes: "C$", "¥", "€"… */
-export const sym = (): string => current.sym;
+export const sym = (code?: CurrencyCode): string => (code ? currencyMeta(code).sym : current.sym);
+
+/** Format a number in a specific currency code without touching global state. */
+export function cashIn(x: number, code: CurrencyCode | undefined, cents = false): string {
+  const meta = code ? currencyMeta(code) : current;
+  const c = cents && meta.cents;
+  const s = Math.abs(x).toLocaleString("en-CA", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
+  return `${x < 0 ? "−" : ""}${meta.sym}${s}`;
+}
 
 /** C$1,234 or C$1,234.56. Negative shows as −C$12. Currencies without cents (JPY) never show them. */
 export function cash(x: number, cents = false): string {
-  const c = cents && current.cents;
-  const s = Math.abs(x).toLocaleString("en-CA", { minimumFractionDigits: c ? 2 : 0, maximumFractionDigits: c ? 2 : 0 });
-  return `${x < 0 ? "−" : ""}${current.sym}${s}`;
+  return cashIn(x, undefined, cents);
 }
 
 /** Strip symbols, spaces and thousands separators from a typed amount. "C$1,200" → 1200. */
@@ -106,6 +110,28 @@ export const CADENCE: Record<Cadence, [string, string]> = {
 
 export const PER_YEAR: Record<Cadence, number> = { weekly: 52, biweekly: 26, monthly: 12, yearly: 1 };
 
+export const SPEND_CATEGORIES: { key: SpendCategory; en: string; zh: string; color: string }[] = [
+  { key: "dining", en: "Dining", zh: "餐饮", color: "#f2994a" },
+  { key: "groceries", en: "Groceries", zh: "买菜", color: "#2f8a4a" },
+  { key: "takeout", en: "Takeout", zh: "外卖", color: "#eb5757" },
+  { key: "transport", en: "Transport", zh: "交通", color: "#3b82f6" },
+  { key: "shopping", en: "Shopping", zh: "购物", color: "#9b51e0" },
+  { key: "fun", en: "Fun", zh: "娱乐", color: "#f2c230" },
+  { key: "health", en: "Health", zh: "医疗健康", color: "#00a896" },
+  { key: "bills", en: "Bills", zh: "账单", color: "#64748b" },
+  { key: "other", en: "Other", zh: "其他", color: "#9a9aa0" },
+];
+
+export const ACCOUNT_TYPES: { key: AccountType; en: string; zh: string }[] = [
+  { key: "checking", en: "Checking", zh: "储蓄/支票卡" },
+  { key: "savings", en: "Savings", zh: "存款账户" },
+  { key: "credit", en: "Credit card", zh: "信用卡" },
+  { key: "wechat", en: "WeChat Pay", zh: "微信零钱" },
+  { key: "alipay", en: "Alipay", zh: "支付宝" },
+  { key: "cash", en: "Cash", zh: "现金" },
+  { key: "other", en: "Other", zh: "其他" },
+];
+
 /** Official help-centre roots for common subscriptions. We only link; we never act. */
 const HELP: [RegExp, string][] = [
   [/netflix/i, "https://help.netflix.com/"],
@@ -121,9 +147,15 @@ const HELP: [RegExp, string][] = [
   [/playstation/i, "https://www.playstation.com/support/"],
   [/goodlife/i, "https://www.goodlifefitness.com/"],
   [/openai|chatgpt/i, "https://help.openai.com/"],
+  [/claude|anthropic/i, "https://support.anthropic.com/"],
+  [/notion/i, "https://www.notion.so/help"],
   [/duolingo/i, "https://support.duolingo.com/"],
   [/audible/i, "https://www.audible.ca/help"],
   [/dropbox/i, "https://help.dropbox.com/"],
+  [/bilibili|哔哩哔哩/i, "https://www.bilibili.com/blackboard/help.html"],
+  [/iqiyi|爱奇艺/i, "https://help.iqiyi.com/"],
+  [/腾讯视频/i, "https://kf.qq.com/"],
+  [/网易云/i, "https://music.163.com/"],
 ];
 
 export function helpLink(name: string): string | null {

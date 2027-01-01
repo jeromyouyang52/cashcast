@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Phone navigation: a bottom bar within thumb reach. Three daily places plus "More", which
- * holds the occasional ones (subscriptions, PayPal, settings) and the language switch.
+ * Phone navigation: a 5-item bottom bar within thumb reach (Today, Forecast, AI/Insights,
+ * Goals, More). "More" holds Accounts & FX, Subscriptions, Settings, Pro pricing, and Language.
  * Wider screens keep the top tabs; CSS decides which one shows.
  */
 import { useState } from "react";
@@ -10,10 +10,10 @@ import { tr, type Lang } from "@/lib/ui";
 import { Gear } from "./Icons";
 import { Sheet } from "./Today";
 
-export type View = "today" | "forecast" | "goals" | "subs" | "paypal" | "settings";
-const MORE: View[] = ["subs", "paypal", "settings"];
+export type View = "today" | "forecast" | "insights" | "goals" | "accounts" | "subs" | "settings";
+const MORE: View[] = ["accounts", "subs", "settings"];
 
-const ico = { width: 24, height: 24, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
+const ico = { width: 22, height: 22, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true } as const;
 
 const TodayIcon = () => (
   <svg {...ico}>
@@ -25,6 +25,11 @@ const ForecastIcon = () => (
   <svg {...ico}>
     <path d="M7 17.5h10a3.6 3.6 0 0 0 .5-7.17A5.2 5.2 0 0 0 7.5 9.2 4.15 4.15 0 0 0 7 17.5Z" />
     <path d="M8 21h.01M12 21h.01M16 21h.01" strokeWidth="2.4" />
+  </svg>
+);
+const InsightsIcon = () => (
+  <svg {...ico}>
+    <path d="M4 19h16M7 15v-4M12 15V7M17 15v-6" />
   </svg>
 );
 const GoalsIcon = () => (
@@ -59,6 +64,7 @@ export function TabBar({ view, go, lang, setLang }: { view: View; go: (v: View) 
       <nav className="tabbar" aria-label={t("Views", "视图")}>
         {tab("today", t("Today", "今天"), <TodayIcon />)}
         {tab("forecast", t("Forecast", "预报"), <ForecastIcon />)}
+        {tab("insights", t("AI & Stats", "分析 AI"), <InsightsIcon />)}
         {tab("goals", t("Goals", "存钱"), <GoalsIcon />)}
         <button aria-current={MORE.includes(view) ? "page" : undefined} aria-haspopup="dialog" onClick={() => setMore(true)} data-testid="nav-more">
           <MoreIcon />
@@ -69,15 +75,15 @@ export function TabBar({ view, go, lang, setLang }: { view: View; go: (v: View) 
         <Sheet title={t("More", "更多")} lang={lang} onClose={() => setMore(false)}>
           <ul className="more-list">
             <li>
-              <button onClick={() => pick("subs")} data-testid="nav-subs" aria-current={view === "subs" ? "page" : undefined}>
-                <span>{t("Subscriptions", "订阅")}</span>
-                <small>{t("Yearly cost, cancel help", "一年花多少、怎么退订")}</small>
+              <button onClick={() => pick("accounts")} data-testid="nav-accounts" aria-current={view === "accounts" ? "page" : undefined}>
+                <span>{t("Accounts & FX", "账户与多币种")}</span>
+                <small>{t("Banks, WeChat, Alipay, live exchange rates", "多账户汇总与实时汇率")}</small>
               </button>
             </li>
             <li>
-              <button onClick={() => pick("paypal")} data-testid="nav-paypal" aria-current={view === "paypal" ? "page" : undefined}>
-                <span>PayPal</span>
-                <small>{t("Sandbox payments and Copilot", "沙箱收款和 Copilot")}</small>
+              <button onClick={() => pick("subs")} data-testid="nav-subs" aria-current={view === "subs" ? "page" : undefined}>
+                <span>{t("Subscriptions", "订阅")}</span>
+                <small>{t("Yearly cost, cancel help", "一年花多少、怎么退订")}</small>
               </button>
             </li>
             <li>
@@ -85,8 +91,14 @@ export function TabBar({ view, go, lang, setLang }: { view: View; go: (v: View) 
                 <span className="more-row-ico">
                   <Gear /> {t("Settings", "设置")}
                 </span>
-                <small>{t("Balance, currency, backup", "余额、货币、备份")}</small>
+                <small>{t("Account, cloud sync, currency, backup", "账号、云同步、货币、备份")}</small>
               </button>
+            </li>
+            <li>
+              <a href="/pricing" className="more-link">
+                <span>{t("Cashcast Pro", "升级 Cashcast Pro")}</span>
+                <small>{t("Multi-currency FX, 90-day forecast, encrypted sync", "多币种汇率、90 天预报、加密云同步")}</small>
+              </a>
             </li>
             <li>
               <button onClick={() => setLang(lang === "zh" ? "en" : "zh")} lang={lang === "zh" ? "en" : "zh"}>

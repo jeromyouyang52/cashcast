@@ -1,13 +1,15 @@
 "use client";
 
 /**
- * Today, the next 7 days, and (on demand) all 30. Below it, "Can I spend?": pick an
- * amount, drop it on a day (drag, or tap the amount then tap the day), and the whole
- * forecast updates. Tap any day to see exactly how its number was worked out.
+ * Today, the next 7 days, and (on demand) 30 or 90 days (Pro). Below it, "Can I spend?":
+ * pick an amount, drop it on a day (drag, or tap the amount then tap the day), and the whole
+ * forecast updates — or send it straight to the AI Cashflow Advisor for a full verdict.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { AffordQuery } from "@/lib/advisor";
 import { changed, sunnyLine } from "@/lib/forecast";
 import { dryDays, effectiveDaily, project, uid } from "@/lib/model";
+import type { PlanTier } from "@/lib/plans";
 import type { Day, Extra, Flow, State, Weather } from "@/lib/types";
 import { cash, dateLong, dayName, dom, sym, tr, WEATHER, type Lang } from "@/lib/ui";
 import { CountUp } from "./CountUp";
@@ -31,16 +33,33 @@ const ADJ: Record<Weather, string> = { sunny: "sunny", cloudy: "cloudy", rain: "
 
 type Armed = { label: string; amount: number };
 
-export function ForecastView({ state, today, lang, onChange }: { state: State; today: string; lang: Lang; onChange: (s: State) => void }) {
+export function ForecastView({
+  state,
+  today,
+  lang,
+  plan = "free",
+  onChange,
+  onAskAfford,
+}: {
+  state: State;
+  today: string;
+  lang: Lang;
+  plan?: PlanTier;
+  onChange: (s: State) => void;
+  onAskAfford?: (q: AffordQuery) => void;
+}) {
   const t = tr(lang);
   const w = (x: Weather) => t(...WEATHER[x]);
   const extras = useMemo(() => state.extras.filter((x) => x.date >= today), [state.extras, today]);
-  const f = useMemo(() => project(state, today, extras), [state, today, extras]);
+  const [horizon, setHorizon] = useState<7 | 30 | 90>(7);
+  const can90 = plan === "pro" || state.source === "demo";
+  const forecastDays = horizon === 90 && can90 ? 90 : 30;
+  const f = useMemo(() => project(state, today, extras, forecastDays), [state, today, extras, forecastDays]);
+
   const [open, setOpen] = useState<string | null>(null);
-  const [month, setMonth] = useState(false);
   const [armed, setArmed] = useState<Armed | null>(null);
   const [custom, setCustom] = useState("");
-  const [news, setNews] = useState<{ text: string; id: string } | null>(null);
+  const [news, setNews] = useState<{ text: string; id: string; query: AffordQuery } | null>(null);
   const [drag, setDrag] = useState<{ x: number; y: number; a: Armed } | null>(null);
   const [hover, setHover] = useState<string | null>(null);
   const [flash, setFlash] = useState<string[]>([]);
@@ -57,8 +76,8 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
   const place = (a: Armed, date: string) => {
     const x: Extra = { id: uid(), date, amount: a.amount, label: a.label };
     const before = f;
-    const next = { ...state, extras: [...extras, x] };
-    const after = project(next, today);
+    const next = { ...state, extras: [...extras, x], updatedAt: Date.now() };
+    const after = project(next, today, next.extras, forecastDays);
     const diffs = changed(before, after);
     let text: string;
     if (!diffs.length) text = t(`${a.label} on ${dateLong(date, lang)}: the weather holds.`, `${dateLong(date, lang)} ${a.label}：天气不变。`);
@@ -71,20 +90,19 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
       );
     }
     onChange(next);
-    setNews({ text, id: x.id });
+    setNews({ text, id: x.id, query: { label: a.label, amount: a.amount, date } });
     setFlash(diffs.map((d) => d.date));
     setArmed(null);
   };
 
   const undo = () => {
     if (!news) return;
-    onChange({ ...state, extras: state.extras.filter((x) => x.id !== news.id) });
+    onChange({ ...state, extras: state.extras.filter((x) => x.id !== news.id), updatedAt: Date.now() });
     setNews(null);
   };
 
-  const removeExtra = (id: string) => onChange({ ...state, extras: state.extras.filter((x) => x.id !== id) });
+  const removeExtra = (id: string) => onChange({ ...state, extras: state.extras.filter((x) => x.id !== id), updatedAt: Date.now() });
 
-  // Pointer drag for chips: works with mouse, pen and touch. A press without movement is a tap.
   const down = (e: React.PointerEvent, a: Armed) => {
     if (e.button !== 0) return;
     press.current = { x: e.clientX, y: e.clientY, a, moved: false };
@@ -191,10 +209,30 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
 
       <section aria-label={t("Next 7 days", "未来 7 天")}>
         <div className="week">{f.days.slice(0, 7).map((d, i) => cell(d, i))}</div>
-        <button className="link more" onClick={() => setMonth((m) => !m)} aria-expanded={month}>
-          {month ? t("Hide 30 days", "收起 30 天") : t("30 days", "30 天")}
-        </button>
-        {month && (
+        <div className="horizon-bar">
+          <button
+            className="link more"
+            onClick={() => setHorizon((h) => (h === 30 ? 7 : 30))}
+            aria-expanded={horizon >= 30}
+          >
+            {horizon === 30 ? t("Hide 30 days", "收起 30 天") : t("30 days", "30 天")}
+          </button>
+          {can90 ? (
+            <button
+              className="link more"
+              onClick={() => setHorizon((h) => (h === 90 ? 7 : 90))}
+              aria-expanded={horizon === 90}
+              data-testid="horizon-90"
+            >
+              {horizon === 90 ? t("Hide 90 days", "收起 90 天") : t("90 days (Pro)", "90 天（Pro）")}
+            </button>
+          ) : (
+            <a href="/pricing" className="link more quiet">
+              {t("90 days · Pro", "90 天 · Pro")}
+            </a>
+          )}
+        </div>
+        {horizon >= 30 && (
           <div className="month" data-testid="month">
             {["S", "M", "T", "W", "T", "F", "S"].map((x, i) => (
               <span key={i} className="dow" aria-hidden="true">
@@ -204,7 +242,7 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
             {Array.from({ length: lead }, (_, i) => (
               <span key={`b${i}`} aria-hidden="true" />
             ))}
-            {f.days.map((d, i) => cell(d, i, true))}
+            {f.days.slice(0, horizon).map((d, i) => cell(d, i, true))}
           </div>
         )}
       </section>
@@ -263,6 +301,14 @@ export function ForecastView({ state, today, lang, onChange }: { state: State; t
               <button className="link" onClick={undo}>
                 {t("Undo", "撤销")}
               </button>
+              {onAskAfford && (
+                <>
+                  {" · "}
+                  <button className="link" onClick={() => onAskAfford(news.query)}>
+                    {t("Ask AI Advisor", "问 AI 顾问")}
+                  </button>
+                </>
+              )}
             </>
           ) : null}
         </p>
@@ -338,10 +384,10 @@ function DaySheet({ d, state, lang, onClose, onRemove }: { d: Day; state: State;
             <dd className="num">{cash(d.end, true)}</dd>
           </div>
         </dl>
-        <p className="rule">
+        <p className="rule" data-testid="weather-rule">
           {t(
-            `Sunny ≥ ${cash(sunny)} · Cloudy ≥ ${cash(state.safety)} · Rain ≥ C$0 · Storm < C$0`,
-            `晴 ≥ ${cash(sunny)} · 多云 ≥ ${cash(state.safety)} · 雨 ≥ C$0 · 暴雨 < C$0`,
+            `Sunny ≥ ${cash(sunny)} · Cloudy ≥ ${cash(state.safety)} · Rain ≥ ${cash(0)} · Storm < ${cash(0)}`,
+            `晴 ≥ ${cash(sunny)} · 多云 ≥ ${cash(state.safety)} · 雨 ≥ ${cash(0)} · 暴雨 < ${cash(0)}`,
           )}
         </p>
       </div>
